@@ -1,0 +1,14 @@
+{
+  "zh-CN": {
+    "displayName": "XFCE Linux 桌面",
+    "description": "管理当前环境原生 XFCE4 桌面、独立 netns 代理强隔离多实例与出口 IP 核验，以及 apt/.deb/.AppImage 桌面应用，并在内置浏览器中通过 noVNC 打开。"
+  },
+  "zh-TW": {
+    "displayName": "XFCE Linux 桌面",
+    "description": "管理目前環境原生 XFCE4 桌面、獨立 netns 代理強隔離多執行個體與出口 IP 核驗，以及 apt/.deb/.AppImage 桌面應用，並在內建瀏覽器中透過 noVNC 開啟。"
+  },
+  "en": {
+    "displayName": "XFCE Desktop",
+    "description": "Manage native XFCE4 Linux desktops, kernel-isolated netns proxy instances with exit IP checks, and GUI apps (apt/.deb/.AppImage) via noVNC in the built-in browser."
+  }
+}

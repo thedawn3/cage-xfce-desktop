@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XFCE Linux 桌面</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --bar: rgba(20, 23, 30, 0.94);
+    --panel: #181c24;
+    --line: rgba(255, 255, 255, 0.12);
+    --text: #e6eaf2;
+    --muted: #98a2b3;
+    --accent: #3b82f6;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 36px;
+    padding: 0 10px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .toolbar.hidden { display: none; }
+  .toolbar.isolated {
+    border-bottom: 2px solid #38bdf8;
+  }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warn);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  .mode-pill {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    white-space: nowrap;
+  }
+  .title {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  button {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    border-radius: 6px;
+    height: 24px;
+    padding: 0 9px;
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.12); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  .pill {
+    position: fixed;
+    top: 8px;
+    right: 10px;
+    z-index: 30;
+    background: var(--bar);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(8px);
+    display: none;
+  }
+  .pill.visible { display: inline-flex; }
+  #screen {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    background: #0b0d11;
+    position: relative;
+  }
+  .toast {
+    position: fixed;
+    bottom: 14px;
+    right: 14px;
+    z-index: 45;
+    padding: 7px 12px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--text);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    display: none;
+  }
+  .toast.open { display: block; }
+  .drawer {
+    position: fixed;
+    top: 44px;
+    right: 12px;
+    width: 340px;
+    max-width: calc(100vw - 24px);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    z-index: 40;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .drawer.open { display: flex; }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+  }
+  textarea, input[type="password"] {
+    width: 100%;
+    border: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.25);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  textarea { min-height: 96px; resize: vertical; }
+  .drawer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .keys-menu {
+    position: fixed;
+    top: 42px;
+    right: 120px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px;
+    z-index: 42;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+  .keys-menu.open { display: flex; }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 12, 16, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+  .overlay.open { display: flex; }
+  .dialog {
+    width: 320px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dialog h2 { margin: 0; font-size: 14px; }
+  .dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="toolbar" id="toolbar">
+    <div class="group">
+      <span class="dot" id="dot"></span>
+      <span class="title" id="title">XFCE Linux 桌面</span>
+      <span class="mode-pill" id="mode-pill" hidden>netns 强隔离</span>
+      <span class="status" id="status">正在连接…</span>
+    </div>
+    <div class="group">
+      <button type="button" id="btn-scale">适应窗口: 开</button>
+      <button type="button" id="btn-clip">剪贴板</button>
+      <button type="button" id="btn-keys">快捷键</button>
+      <button type="button" id="btn-fullscreen">全屏</button>
+      <button type="button" id="btn-reconnect">重连</button>
+      <button type="button" id="btn-hide">隐藏顶栏</button>
+    </div>
+  </header>
+  <button type="button" class="pill" id="btn-show">显示工具栏</button>
+  <main id="screen"></main>
+</div>
+
+<div class="keys-menu" id="keys-menu">
+  <button type="button" id="btn-key-super">发送 Super (应用菜单)</button>
+  <button type="button" id="btn-key-alttab">发送 Alt+Tab (切窗)</button>
+  <button type="button" id="btn-key-cad">发送 Ctrl+Alt+Del</button>
+</div>
+
+<section class="drawer" id="clip-drawer" aria-label="剪贴板同步">
+  <div class="drawer-head">
+    <span>桌面剪贴板</span>
+    <button type="button" id="btn-clip-close">关闭</button>
+  </div>
+  <textarea id="clip-text" placeholder="在此输入或粘贴文本发送到桌面；桌面复制的文本也会同步显示在这里"></textarea>
+  <div class="drawer-actions">
+    <button type="button" id="btn-clip-copy">复制到本机</button>
+    <button type="button" class="primary" id="btn-clip-send">发送到桌面</button>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<div class="overlay" id="auth-overlay">
+  <div class="dialog" id="auth-dialog">
+    <h2>需要连接密码</h2>
+    <p id="auth-desc">请从侧栏「XFCE Linux 桌面」重新点击打开，或在此输入当前会话的 8 位 VNC 密码。</p>
+    <input type="password" id="auth-input" autocomplete="off" placeholder="输入 VNC 密码">
+    <div class="drawer-actions">
+      <button type="button" class="primary" id="btn-auth-submit">连接</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" crossorigin="anonymous">
+import RFB from './core/rfb.js';
+
+const STORAGE_KEY = `xfce_session:${window.location.host}:${window.location.pathname}`;
+const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 15000];
+
+function loadSavedSession() {
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSession(data) {
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // 忽略受限环境 sessionStorage 写入失败
+  }
+}
+
+// 仅从 URL fragment 读取一次性凭据并存入 sessionStorage，禁止使用 ?password= 查询串避免泄露到 HTTP 日志
+function readParams() {
+  const saved = loadSavedSession();
+  const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+  const hashParams = new URLSearchParams(hashRaw);
+  const password = hashParams.get('password') || saved.password || '';
+  const title = hashParams.get('title') || saved.title || 'XFCE Linux 桌面';
+  const wsPath = hashParams.get('wsPath') || saved.wsPath || 'websockify';
+  const mode = hashParams.get('mode') || saved.mode || 'shared';
+  const scaleRaw = hashParams.get('scale');
+  const scale = scaleRaw !== null ? scaleRaw !== '0' : (saved.scale !== false);
+  if (password) {
+    saveSession({ password, title, wsPath, mode, scale });
+  }
+  return { password, title, wsPath, mode, scale };
+}
+
+const init = readParams();
+if (window.location.hash || window.location.search) {
+  try {
+    window.history.replaceState(null, '', window.location.pathname);
+  } catch {
+    // 忽略
+  }
+}
+
+function setFavicon(isolated) {
+  const accent = isolated ? '%2338bdf8' : '%2322c55e';
+  const link = document.createElement('link');
+  link.rel = 'icon';
+  link.href = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231e293b'/><rect x='5' y='6' width='22' height='15' rx='2' fill='none' stroke='${accent}' stroke-width='2.4'/><path d='M11 26h10M16 21v5' stroke='%23f8fafc' stroke-width='2.4' stroke-linecap='round'/></svg>`;
+  document.head.appendChild(link);
+}
+
+const elScreen = document.getElementById('screen');
+const elToolbar = document.getElementById('toolbar');
+const elDot = document.getElementById('dot');
+const elTitle = document.getElementById('title');
+const elModePill = document.getElementById('mode-pill');
+const elStatus = document.getElementById('status');
+const elToast = document.getElementById('toast');
+const btnScale = document.getElementById('btn-scale');
+const btnClip = document.getElementById('btn-clip');
+const btnKeys = document.getElementById('btn-keys');
+const btnFullscreen = document.getElementById('btn-fullscreen');
+const btnReconnect = document.getElementById('btn-reconnect');
+const btnHide = document.getElementById('btn-hide');
+const btnShow = document.getElementById('btn-show');
+const keysMenu = document.getElementById('keys-menu');
+const btnKeySuper = document.getElementById('btn-key-super');
+const btnKeyAltTab = document.getElementById('btn-key-alttab');
+const btnKeyCad = document.getElementById('btn-key-cad');
+const clipDrawer = document.getElementById('clip-drawer');
+const clipText = document.getElementById('clip-text');
+const btnClipClose = document.getElementById('btn-clip-close');
+const btnClipCopy = document.getElementById('btn-clip-copy');
+const btnClipSend = document.getElementById('btn-clip-send');
+const authOverlay = document.getElementById('auth-overlay');
+const authInput = document.getElementById('auth-input');
+const btnAuthSubmit = document.getElementById('btn-auth-submit');
+
+const isIsolated = init.mode === 'netns_proxy';
+document.title = isIsolated ? `[隔离] ${init.title}` : init.title;
+elTitle.textContent = init.title;
+if (isIsolated) {
+  elToolbar.classList.add('isolated');
+  elModePill.hidden = false;
+}
+setFavicon(isIsolated);
+
+let rfb = null;
+let currentPassword = init.password;
+let scaleViewport = init.scale;
+let reconnectAttempt = 0;
+let reconnectTimer = null;
+let toastTimer = null;
+let connected = false;
+
+function showToast(text) {
+  elToast.textContent = text;
+  elToast.classList.add('open');
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => elToast.classList.remove('open'), 2200);
+}
+
+function setState(kind, text) {
+  elDot.className = 'dot' + (kind === 'ok' ? ' ok' : kind === 'err' ? ' err' : '');
+  elStatus.textContent = text;
+}
+
+function refocusCanvas() {
+  if (rfb && typeof rfb.focus === 'function') {
+    window.setTimeout(() => { try { rfb.focus(); } catch {} }, 30);
+  }
+}
+
+function clearReconnect() {
+  if (reconnectTimer) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+
+function scheduleReconnect() {
+  clearReconnect();
+  if (!currentPassword || reconnectAttempt >= RECONNECT_DELAYS.length) {
+    setState('err', '连接已断开，请点击重连');
+    return;
+  }
+  const delay = RECONNECT_DELAYS[reconnectAttempt++];
+  setState('warn', `连接中断，${Math.round(delay / 1000)} 秒后自动重连 (${reconnectAttempt}/${RECONNECT_DELAYS.length})…`);
+  reconnectTimer = window.setTimeout(() => connect(currentPassword, true), delay);
+}
+
+function updateScaleLabel() {
+  btnScale.textContent = scaleViewport ? '适应窗口: 开' : '适应窗口: 关';
+  if (rfb) rfb.scaleViewport = scaleViewport;
+}
+
+function connect(password, isAuto = false) {
+  clearReconnect();
+  if (rfb) {
+    try { rfb.disconnect(); } catch {}
+    rfb = null;
+  }
+  connected = false;
+  elScreen.innerHTML = '';
+  if (!password) {
+    setState('err', '等待输入密码');
+    authOverlay.classList.add('open');
+    authInput.focus();
+    return;
+  }
+  authOverlay.classList.remove('open');
+  setState('warn', isAuto ? '正在自动重连…' : '正在连接…');
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  const cleanPath = init.wsPath.replace(/^\/+/, '');
+  const wsUrl = `${proto}://${window.location.host}/${cleanPath}`;
+  try {
+    rfb = new RFB(elScreen, wsUrl, { credentials: { password } });
+  } catch (err) {
+    setState('err', `连接初始化失败: ${err.message || err}`);
+    return;
+  }
+  rfb.scaleViewport = scaleViewport;
+  rfb.resizeSession = true;
+  rfb.focusOnClick = true;
+
+  rfb.addEventListener('connect', () => {
+    connected = true;
+    reconnectAttempt = 0;
+    clearReconnect();
+    setState('ok', '已连接');
+    refocusCanvas();
+  });
+  rfb.addEventListener('disconnect', (ev) => {
+    connected = false;
+    const clean = ev?.detail?.clean;
+    if (clean) {
+      setState('err', '连接已关闭');
+    } else {
+      scheduleReconnect();
+    }
+  });
+  rfb.addEventListener('credentialsrequired', () => {
+    clearReconnect();
+    setState('err', '需要验证密码');
+    authOverlay.classList.add('open');
+    authInput.focus();
+  });
+  rfb.addEventListener('securityfailure', (ev) => {
+    clearReconnect();
+    currentPassword = '';
+    setState('err', `认证失败: ${ev?.detail?.reason || '密码已失效'}`);
+    authOverlay.classList.add('open');
+    authInput.focus();
+  });
+  rfb.addEventListener('clipboard', (ev) => {
+    const text = ev?.detail?.text ?? '';
+    clipText.value = text;
+    if (navigator.clipboard && text) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !connected && currentPassword) {
+    reconnectAttempt = 0;
+    connect(currentPassword, true);
+  }
+});
+
+btnScale.addEventListener('click', () => {
+  scaleViewport = !scaleViewport;
+  updateScaleLabel();
+  refocusCanvas();
+});
+btnClip.addEventListener('click', () => {
+  keysMenu.classList.remove('open');
+  clipDrawer.classList.toggle('open');
+  if (clipDrawer.classList.contains('open')) clipText.focus();
+  else refocusCanvas();
+});
+btnClipClose.addEventListener('click', () => {
+  clipDrawer.classList.remove('open');
+  refocusCanvas();
+});
+btnClipSend.addEventListener('click', () => {
+  if (!rfb) return;
+  rfb.clipboardPasteFrom(clipText.value || '');
+  showToast('已发送文本到桌面剪贴板');
+  refocusCanvas();
+});
+btnClipCopy.addEventListener('click', async () => {
+  if (!clipText.value) return;
+  try {
+    await navigator.clipboard.writeText(clipText.value);
+    showToast('已复制到本机剪贴板');
+  } catch {
+    clipText.select();
+    document.execCommand('copy');
+    showToast('已复制到本机剪贴板');
+  }
+  refocusCanvas();
+});
+btnKeys.addEventListener('click', () => {
+  clipDrawer.classList.remove('open');
+  keysMenu.classList.toggle('open');
+});
+btnKeySuper.addEventListener('click', () => {
+  if (rfb) rfb.sendKey(0xFFEB, 'MetaLeft');
+  keysMenu.classList.remove('open');
+  refocusCanvas();
+});
+btnKeyAltTab.addEventListener('click', () => {
+  if (rfb) {
+    rfb.sendKey(0xFFE9, 'AltLeft', true);
+    rfb.sendKey(0xFF09, 'Tab', true);
+    rfb.sendKey(0xFF09, 'Tab', false);
+    rfb.sendKey(0xFFE9, 'AltLeft', false);
+  }
+  keysMenu.classList.remove('open');
+  refocusCanvas();
+});
+btnKeyCad.addEventListener('click', () => {
+  if (rfb) rfb.sendCtrlAltDel();
+  keysMenu.classList.remove('open');
+  refocusCanvas();
+});
+btnFullscreen.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+  refocusCanvas();
+});
+btnReconnect.addEventListener('click', () => {
+  reconnectAttempt = 0;
+  connect(currentPassword, false);
+});
+btnHide.addEventListener('click', () => {
+  elToolbar.classList.add('hidden');
+  btnShow.classList.add('visible');
+  refocusCanvas();
+});
+btnShow.addEventListener('click', () => {
+  elToolbar.classList.remove('hidden');
+  btnShow.classList.remove('visible');
+  refocusCanvas();
+});
+
+function submitAuth() {
+  currentPassword = authInput.value.trim();
+  authInput.value = '';
+  if (currentPassword) {
+    saveSession({ ...init, password: currentPassword });
+  }
+  reconnectAttempt = 0;
+  connect(currentPassword, false);
+}
+btnAuthSubmit.addEventListener('click', submitAuth);
+authInput.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    submitAuth();
+  }
+});
+
+updateScaleLabel();
+connect(currentPassword, false);
+</script>
+</body>
+</html>

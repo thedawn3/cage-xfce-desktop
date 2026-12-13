@@ -1,0 +1,63 @@
+{
+  "name": "xfce-desktop",
+  "displayName": "XFCE Desktop",
+  "version": "0.3.0",
+  "description": "Manage native XFCE4 Linux desktops, kernel-isolated netns proxy instances with exit IP checks, and GUI apps (apt/.deb/.AppImage) via noVNC in the built-in browser.",
+  "icon": "icon.svg",
+  "engines": {
+    "cage": ">=0.2.1"
+  },
+  "kind": "guest",
+  "permissions": [],
+  "categories": [
+    "desktop",
+    "productivity"
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "id": "default-resolution",
+        "title": "Default resolution",
+        "description": "Initial desktop geometry for new XFCE sessions.",
+        "type": "choice",
+        "env": "XFCE_DEFAULT_RESOLUTION",
+        "default": "1440x900",
+        "choices": [
+          "1280x800",
+          "1440x900",
+          "1920x1080",
+          "2560x1440"
+        ]
+      },
+      {
+        "id": "default-proxy",
+        "title": "Default custom proxy",
+        "description": "Optional HTTP/SOCKS5 proxy URL applied to newly created isolated instances (e.g. socks5h://127.0.0.1:1080).",
+        "type": "string",
+        "env": "XFCE_DEFAULT_PROXY"
+      }
+    ],
+    "mcpServers": [
+      {
+        "id": "xfce",
+        "command": [
+          "python3",
+          "-B",
+          "server.py"
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "console",
+        "title": "XFCE Desktop",
+        "icon": "icon.svg",
+        "entry": "view/index.html",
+        "server": "xfce",
+        "openUrls": [
+          "http://127.0.0.1:*/viewer.html"
+        ]
+      }
+    ]
+  }
+}

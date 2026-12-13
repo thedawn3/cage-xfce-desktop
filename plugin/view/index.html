@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XFCE Linux 桌面</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <div class="header-main">
+      <div class="title-row">
+        <h1>XFCE Linux 桌面</h1>
+        <span class="badge neutral" id="version-badge">纯插件</span>
+      </div>
+      <p class="subtitle">管理原生 XFCE4 桌面、独立 netns 代理强隔离多实例、真实出口 IP 核验及 apt/.deb/.AppImage 应用；点击「打开桌面」在内置浏览器呈现画面。</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn" id="btn-refresh">刷新状态</button>
+    </div>
+  </header>
+
+  <section class="banner err" id="error-banner" role="alert" hidden></section>
+  <section class="banner warn" id="dep-banner" role="status" hidden>
+    <div class="dep-banner-row">
+      <span id="dep-banner-text"></span>
+      <button type="button" class="btn sm primary" id="btn-install-deps">一键安装缺失依赖</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="default-heading">
+    <div class="card-head">
+      <div class="card-title-group">
+        <span class="status-dot" id="default-dot"></span>
+        <h2 id="default-heading">默认 XFCE4 桌面</h2>
+        <span class="badge" id="default-badge">检测中</span>
+      </div>
+      <div class="meta-inline" id="default-meta">端口 16200</div>
+    </div>
+
+    <div class="control-row">
+      <label class="field-inline" for="default-res">
+        <span>分辨率</span>
+        <select id="default-res">
+          <option value="1280x800">1280x800</option>
+          <option value="1440x900" selected>1440x900</option>
+          <option value="1920x1080">1920x1080</option>
+          <option value="2560x1440">2560x1440</option>
+        </select>
+      </label>
+      <button type="button" class="btn" id="btn-default-resize" disabled>应用尺寸</button>
+      <button type="button" class="btn" id="btn-default-exit-ip">检测出口 IP</button>
+      <button type="button" class="btn" id="btn-default-logs">查看日志</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn primary" id="btn-default-open" disabled>打开桌面</button>
+      <button type="button" class="btn" id="btn-default-copy" disabled>复制地址</button>
+      <button type="button" class="btn" id="btn-default-toggle">启动桌面</button>
+    </div>
+    <div class="exit-line" id="default-exit-info" hidden></div>
+  </section>
+
+  <section class="card" aria-labelledby="instances-heading">
+    <div class="card-head">
+      <div class="card-title-group">
+        <h2 id="instances-heading">隔离桌面实例</h2>
+        <span class="badge neutral" id="instances-count">0 / 12</span>
+      </div>
+      <button type="button" class="btn" id="btn-toggle-create">新建隔离实例</button>
+    </div>
+
+    <div class="create-panel" id="create-panel" hidden>
+      <div class="form-grid">
+        <label class="field">
+          <span>实例名称 *</span>
+          <input type="text" id="new-name" maxlength="64" placeholder="例如：独立账号 A / 隔离测试环境">
+        </label>
+        <label class="field">
+          <span>分辨率</span>
+          <select id="new-res">
+            <option value="1280x800">1280x800</option>
+            <option value="1440x900" selected>1440x900</option>
+            <option value="1920x1080">1920x1080</option>
+            <option value="2560x1440">2560x1440</option>
+          </select>
+        </label>
+        <label class="field field-wide">
+          <span>网络隔离模式</span>
+          <select id="new-net-mode">
+            <option value="shared">共享当前网络（shared）</option>
+            <option value="env_proxy">应用级代理环境变量（env_proxy）</option>
+            <option value="netns_proxy">独立 netns 强隔离 + 专属代理进程（netns_proxy · 防直连/DNS 泄露）</option>
+          </select>
+        </label>
+        <div class="field field-wide" id="new-proxy-wrap">
+          <span id="new-proxy-label">上游代理地址（支持 http / https / socks5 / socks5h，可带认证；密码自动打码）</span>
+          <div class="input-with-btn">
+            <input type="text" id="new-proxy" maxlength="512" placeholder="例如 socks5h://user:pass@127.0.0.1:1080 或 http://host.lima.internal:8080">
+            <button type="button" class="btn" id="btn-new-proxy-test">测试连通与出口</button>
+          </div>
+          <div class="hint" id="new-proxy-hint"></div>
+        </div>
+        <label class="field">
+          <span>可选时区（TZ）</span>
+          <input type="text" id="new-tz" maxlength="64" placeholder="留空继承默认，如 Asia/Tokyo">
+        </label>
+        <label class="field">
+          <span>可选语言（LANG）</span>
+          <input type="text" id="new-locale" maxlength="32" placeholder="留空继承默认，如 en_US.UTF-8">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn" id="btn-cancel-create">取消</button>
+        <button type="button" class="btn primary" id="btn-submit-create">创建实例</button>
+      </div>
+    </div>
+
+    <div class="list" id="instances-list">
+      <div class="empty">正在读取实例列表…</div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="pkg-heading">
+    <div class="card-head">
+      <div class="card-title-group">
+        <h2 id="pkg-heading">应用安装与卸载</h2>
+        <span class="badge neutral">后台异步任务 · 切页自动恢复</span>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="apt">APT 软件包</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="deb">.deb 安装包</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="appimage">.AppImage</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="uninstall">卸载管理</button>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-apt" role="tabpanel">
+      <div class="recommended-grid" id="recommended-list"></div>
+      <div class="inline-row">
+        <input type="text" id="apt-packages" placeholder="输入 Debian 软件包名（多个用空格或逗号分隔，如 firefox-esr mousepad）">
+        <button type="button" class="btn primary" id="btn-apt-install">安装 APT 包</button>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-deb" role="tabpanel" hidden>
+      <div class="inline-row">
+        <input type="text" id="deb-source" placeholder="输入 HTTPS 下载链接或本地 .deb 绝对路径（如 /tmp/app.deb）">
+        <button type="button" class="btn primary" id="btn-deb-install">安装 .deb</button>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-appimage" role="tabpanel" hidden>
+      <div class="form-grid">
+        <label class="field">
+          <span>应用标识（小写字母/数字/连字符）*</span>
+          <input type="text" id="appimage-slug" maxlength="64" placeholder="例如 obsidian">
+        </label>
+        <label class="field">
+          <span>目标桌面实例</span>
+          <select id="appimage-target"></select>
+        </label>
+        <label class="field field-wide">
+          <span>AppImage 来源（HTTPS 链接或本地绝对路径）*</span>
+          <input type="text" id="appimage-source" placeholder="例如 /tmp/app.AppImage 或 HTTPS 下载链接">
+        </label>
+        <label class="check-field field-wide">
+          <input type="checkbox" id="appimage-nosandbox">
+          <span>追加 --no-sandbox 参数（仅部分 Electron 应用需要；默认已自动启用 APPIMAGE_EXTRACT_AND_RUN=1）</span>
+        </label>
+        <div class="form-actions field-wide">
+          <button type="button" class="btn primary" id="btn-appimage-install">安装 AppImage</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-uninstall" role="tabpanel" hidden>
+      <div class="sub-head">
+        <span>受管 AppImage 应用（按目标实例隔离）</span>
+        <select id="uninstall-target" aria-label="受管 AppImage 所属实例"></select>
+      </div>
+      <div class="managed-list" id="managed-appimage-list">
+        <div class="empty">当前实例暂无受管 AppImage 应用</div>
+      </div>
+      <div class="inline-row">
+        <input type="text" id="apt-remove-pkg" placeholder="输入要卸载的 APT 软件包名（核心桌面与网络包及级联卸载自动拦截）">
+        <button type="button" class="btn danger" id="btn-apt-uninstall">卸载 APT 包</button>
+      </div>
+    </div>
+
+    <div class="job-box" id="job-box" hidden>
+      <div class="job-head">
+        <div class="card-title-group">
+          <span class="badge" id="job-badge">执行中</span>
+          <strong id="job-summary">任务处理中…</strong>
+        </div>
+        <button type="button" class="btn sm" id="btn-job-close">收起日志</button>
+      </div>
+      <pre class="job-log" id="job-log"></pre>
+    </div>
+  </section>
+
+  <section class="card" id="logs-card" hidden>
+    <div class="card-head">
+      <div class="card-title-group">
+        <h2 id="logs-heading">实例运行日志</h2>
+      </div>
+      <button type="button" class="btn sm" id="btn-logs-close">关闭日志</button>
+    </div>
+    <pre class="job-log" id="instance-logs-pre"></pre>
+  </section>
+
+  <section class="card" aria-labelledby="apps-heading">
+    <div class="card-head">
+      <div class="card-title-group">
+        <h2 id="apps-heading">桌面应用启动器</h2>
+        <span class="badge neutral" id="apps-count">0</span>
+      </div>
+      <div class="apps-controls">
+        <select id="apps-target" aria-label="目标桌面"></select>
+        <input type="search" id="apps-search" placeholder="搜索已安装应用…">
+      </div>
+    </div>
+    <div class="apps-grid" id="apps-list">
+      <div class="empty">加载应用列表中…</div>
+    </div>
+  </section>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
