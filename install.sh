@@ -10,6 +10,8 @@ REMOVED_DIR="$CAGE_HOME/plugins-removed"
 TARGET_DIR="$PLUGINS_DIR/xfce-desktop"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 STAGE_DIR=""
+WITH_AGENT_TOOLS=0
+DO_UNINSTALL=0
 
 REQUIRED_FILES=(
   plugin.json
@@ -39,9 +41,28 @@ cleanup_stage() {
 }
 trap cleanup_stage EXIT
 
-if [[ "${1:-}" == "--uninstall" ]]; then
+for arg in "$@"; do
+  case "$arg" in
+    --uninstall)
+      DO_UNINSTALL=1
+      ;;
+    --with-agent-tools)
+      WITH_AGENT_TOOLS=1
+      ;;
+    -h|--help)
+      echo "用法: bash install.sh [--with-agent-tools] [--uninstall]"
+      exit 0
+      ;;
+    *)
+      echo "用法: bash install.sh [--with-agent-tools] [--uninstall]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$DO_UNINSTALL" -eq 1 ]]; then
   if [[ ! -e "$TARGET_DIR" ]]; then
-    echo "未找到已安装的插件目录：$TARGET_DIR"
+    echo "未找到已安装的插件目录：${TARGET_DIR}"
     exit 0
   fi
   mkdir -p "$REMOVED_DIR"
@@ -49,11 +70,6 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   mv "$TARGET_DIR" "$backup_path"
   echo "已卸载 xfce-desktop（旧目录已保留至 ${backup_path}）。请在 Cage 插件页点击「重新加载」。"
   exit 0
-fi
-
-if [[ -n "${1:-}" ]]; then
-  echo "用法: bash install.sh [--uninstall]" >&2
-  exit 2
 fi
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -98,7 +114,7 @@ backup_path=""
 if [[ -e "$TARGET_DIR" ]]; then
   backup_path="$REMOVED_DIR/xfce-desktop-$TIMESTAMP-$$"
   mv "$TARGET_DIR" "$backup_path"
-  echo "旧版插件已备份至：$backup_path"
+  echo "旧版插件已备份至：${backup_path}"
 fi
 
 if ! mv "$STAGE_DIR" "$TARGET_DIR"; then
@@ -111,4 +127,44 @@ fi
 STAGE_DIR=""
 
 echo "[4/4] 安装完成：${TARGET_DIR}（v${VERSION}）"
+
+if [[ "$WITH_AGENT_TOOLS" -eq 1 ]]; then
+  echo ""
+  echo "[附加] 正在安装宿主机 CLI（~/.local/bin/cage-xfce）与跨 Agent Skill..."
+  CLI_SRC="$ROOT_DIR/scripts/cage_xfce_cli.py"
+  SKILL_SRC="$ROOT_DIR/skills/cage-xfce-desktop/SKILL.md"
+  if [[ ! -f "$CLI_SRC" ]]; then
+    echo "错误：缺少宿主机 CLI 脚本 ${CLI_SRC}" >&2
+    exit 1
+  fi
+  chmod 0755 "$CLI_SRC"
+
+  LOCAL_BIN="${HOME}/.local/bin"
+  mkdir -p "$LOCAL_BIN"
+  WRAPPER_PATH="${LOCAL_BIN}/cage-xfce"
+  cat > "$WRAPPER_PATH" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec env PYTHONDONTWRITEBYTECODE=1 python3 -B "${CLI_SRC}" "\$@"
+EOF
+  chmod 0755 "$WRAPPER_PATH"
+  echo "  已安装 CLI：${WRAPPER_PATH}"
+
+  if [[ -f "$SKILL_SRC" ]]; then
+    for skill_base in "$HOME/.gemini/config/skills" "$HOME/.claude/skills" "$HOME/.codex/skills"; do
+      if [[ -d "$skill_base" ]]; then
+        dest_dir="${skill_base}/cage-xfce-desktop"
+        mkdir -p "$dest_dir"
+        cp "$SKILL_SRC" "${dest_dir}/SKILL.md"
+        chmod 0644 "${dest_dir}/SKILL.md"
+        echo "  已安装 Skill：${dest_dir}/SKILL.md"
+      fi
+    done
+  fi
+
+  echo ""
+  echo "=== 外部 Agent MCP 接入配置（按需复制执行，不改动现有全局配置）==="
+  "$WRAPPER_PATH" init-agents
+fi
+
 echo "下一步：在 Cage 左侧进入「插件」页面，点击右上角「重新加载」；若已打开侧栏页，请先切到「工作台」再重新打开「XFCE Linux 桌面」以刷新视图（已有旧版桌面实例运行时建议重启实例）。"
