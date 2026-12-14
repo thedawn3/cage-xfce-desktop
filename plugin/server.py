@@ -40,7 +40,7 @@ def _load_plugin_version() -> str:
                 return ver
         except (OSError, json.JSONDecodeError):
             pass
-    return "0.3.2"
+    return "0.4.0"
 
 PLUGIN_VERSION = _load_plugin_version()
 SERVER_INFO = {"name": "xfce-desktop", "version": PLUGIN_VERSION}
@@ -71,20 +71,207 @@ SYSTEM_NOVNC_DIR = Path("/usr/share/novnc")
 SBIN_PATH = "/usr/sbin:/sbin:/usr/bin:/bin"
 SAFE_BASE_ENV_KEYS = ("PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TERM")
 
-# 所有 MCP 工具描述与参数说明均保持中性功能描述，严格规避宿主保留词校验
+# MCP 工具可见性元数据：6 个高层幂等工具面向模型与侧边栏双可见，18 个底层细粒度工具仅面向侧边栏 UI
+APP_ONLY_META = {"ui": {"visibility": ["app"]}}
+MODEL_AND_APP_META = {"ui": {"visibility": ["model", "app"]}}
+
+# 所有 MCP 工具描述、标题、注解与参数说明均保持中性功能描述，严格规避宿主保留词校验
 TOOLS = [
+    # ---- 面向模型与侧边栏的 6 个高层幂等工具 ----
+    {
+        "name": "desktop_status",
+        "title": "查询桌面与实例状态",
+        "description": "查看默认 XFCE4 桌面、全部隔离实例、基础依赖与后台任务的摘要状态，并返回下一步操作提示。",
+        "annotations": {
+            "title": "查询桌面与实例状态",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_exit_ip": {"type": "boolean", "description": "是否顺带探测运行中实例的出口 IP，默认 false"},
+                "include_apps": {"type": "boolean", "description": "是否顺带返回默认桌面已安装应用摘要，默认 false"},
+            },
+        },
+    },
+    {
+        "name": "desktop_up",
+        "title": "一键准备并启动桌面",
+        "description": "幂等准备并启动默认桌面或指定隔离实例：按名称或 ID 定位，不存在时自动创建，配置变更时自动更新并重启，可选先测代理连通性与出口 IP。",
+        "annotations": {
+            "title": "一键准备并启动桌面",
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "目标桌面：default、已有实例 ID 或显示名称；不存在的名称将自动新建隔离实例"},
+                "proxy_url": {"type": "string", "description": "可选上游代理地址（http/https/socks5/socks5h）；传入且未指定 network_mode 时默认启用 netns_proxy"},
+                "network_mode": {"type": "string", "enum": list(NETWORK_MODES), "description": "网络模式：shared / env_proxy / netns_proxy"},
+                "resolution": {"type": "string", "description": "可选分辨率，例如 1440x900 或 1920x1080"},
+                "timezone": {"type": "string", "description": "可选 IANA 时区，例如 Asia/Tokyo 或 America/New_York"},
+                "locale": {"type": "string", "description": "可选界面语言，例如 en_US.UTF-8 或 zh_CN.UTF-8"},
+                "verify_exit_ip": {"type": "boolean", "description": "启动后是否自动探测实际出口 IP，默认 false"},
+                "test_proxy": {"type": "boolean", "description": "配置代理时是否在启动前先测代理连通性，默认 true"},
+            },
+        },
+    },
+    {
+        "name": "desktop_down",
+        "title": "停止或删除桌面实例",
+        "description": "停止默认桌面或指定隔离实例（支持按名称或 ID 定位）；设置 delete=true 可同步删除隔离实例配置并可选清理独立数据目录。",
+        "annotations": {
+            "title": "停止或删除桌面实例",
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "目标桌面名称或 ID，默认 default"},
+                "delete": {"type": "boolean", "description": "是否在停止后删除该隔离实例（默认桌面不可删除），默认 false"},
+                "remove_data": {"type": "boolean", "description": "delete=true 时是否一并删除独立 HOME 数据目录，默认 false"},
+            },
+        },
+    },
+    {
+        "name": "desktop_app",
+        "title": "管理与启动桌面应用",
+        "description": "统一管理桌面应用：列出已安装应用（list）、启动应用并在桌面未运行时自动唤醒（launch）、异步安装或卸载应用（install / uninstall）、一键安装基础依赖（install_deps）以及查询后台任务进度（job_status）。",
+        "annotations": {
+            "title": "管理与启动桌面应用",
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["list", "install", "launch", "uninstall", "install_deps", "job_status"],
+                    "description": "操作类型",
+                },
+                "target": {"type": "string", "description": "目标桌面名称或 ID，默认 default"},
+                "query": {"type": "string", "description": "action=list 时的关键词过滤"},
+                "app": {"type": "string", "description": "action=launch 时的 .desktop ID 或应用名关键词；action=uninstall 时的包名或 AppImage 标识"},
+                "auto_start": {"type": "boolean", "description": "action=launch 时若目标桌面未运行是否自动先启动，默认 true"},
+                "kind": {"type": "string", "enum": ["apt", "deb", "appimage"], "description": "install / uninstall 类型"},
+                "packages": {"type": "array", "items": {"type": "string"}, "description": "kind=apt 时提供 1~10 个软件包名"},
+                "source": {"type": "string", "description": "kind=deb/appimage 时提供 https:// URL 或本地绝对路径"},
+                "name": {"type": "string", "description": "kind=appimage 时的应用标识 slug"},
+                "no_sandbox": {"type": "boolean", "description": "kind=appimage 时是否追加 --no-sandbox，默认 false"},
+                "job_id": {"type": "string", "description": "action=job_status 时的任务 ID（留空则返回最近任务列表）"},
+            },
+        },
+    },
+    {
+        "name": "desktop_apply",
+        "title": "声明式同步桌面配置",
+        "description": "按声明式 JSON 配置幂等对齐默认桌面、隔离实例列表与推荐 APT 应用；支持 dry_run 预览变更计划与可选 prune_extra 清理未声明实例。",
+        "annotations": {
+            "title": "声明式同步桌面配置",
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "required": ["config"],
+            "properties": {
+                "config": {
+                    "type": "object",
+                    "description": "声明式配置对象，包含可选 default、instances 与 apps 字段",
+                    "properties": {
+                        "default": {
+                            "type": "object",
+                            "properties": {
+                                "resolution": {"type": "string"},
+                                "running": {"type": "boolean"},
+                            },
+                        },
+                        "instances": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["name"],
+                                "properties": {
+                                    "name": {"type": "string"},
+                                    "network_mode": {"type": "string", "enum": list(NETWORK_MODES)},
+                                    "proxy_url": {"type": "string"},
+                                    "resolution": {"type": "string"},
+                                    "timezone": {"type": "string"},
+                                    "locale": {"type": "string"},
+                                    "running": {"type": "boolean"},
+                                },
+                            },
+                        },
+                        "apps": {
+                            "type": "object",
+                            "properties": {
+                                "apt": {"type": "array", "items": {"type": "string"}},
+                            },
+                        },
+                    },
+                },
+                "prune_extra": {"type": "boolean", "description": "是否删除未在 config.instances 中声明的已有隔离实例，默认 false"},
+                "dry_run": {"type": "boolean", "description": "是否仅预览变更计划而不执行实际变更，默认 false"},
+            },
+        },
+    },
+    {
+        "name": "desktop_diagnose",
+        "title": "桌面与网络一键体检",
+        "description": "对默认桌面或指定隔离实例执行健康体检：汇总依赖状态、服务与隔离命名空间运行状况、出口 IP 探测、最近日志、问题列表与修复建议。",
+        "annotations": {
+            "title": "桌面与网络一键体检",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        "_meta": MODEL_AND_APP_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "目标桌面名称或 ID，默认 default"},
+                "check_exit_ip": {"type": "boolean", "description": "是否探测当前出口 IP，默认 true"},
+                "include_logs": {"type": "boolean", "description": "是否附带最近 systemd 日志，默认 true"},
+                "lines": {"type": "integer", "minimum": 10, "maximum": 200, "description": "日志行数，默认 30"},
+            },
+        },
+    },
+    # ---- 仅供侧边栏控制台调用的 18 个细粒度工具 ----
     {
         "name": "desktop_overview",
         "description": "检查当前环境依赖，并返回默认 XFCE4 桌面与全部隔离桌面实例的运行状态、网络隔离状态与 noVNC 访问地址。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "desktop_start",
         "description": "启动默认桌面或指定隔离实例（若配置 netns_proxy 则自动创建独立 netns、Fake-IP DNS 与专属代理出口）。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "resolution": {"type": "string", "description": "可选分辨率，例如 1440x900"},
             },
         },
@@ -92,21 +279,23 @@ TOOLS = [
     {
         "name": "desktop_stop",
         "description": "停止默认桌面或指定隔离实例的全部服务（VNC / noVNC / 独立代理 / netns）。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
             },
         },
     },
     {
         "name": "desktop_resize",
         "description": "通过 xrandr 动态调整运行中桌面的分辨率。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["width", "height"],
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "width": {"type": "integer", "minimum": 640, "maximum": 3840},
                 "height": {"type": "integer", "minimum": 480, "maximum": 2160},
             },
@@ -115,10 +304,11 @@ TOOLS = [
     {
         "name": "desktop_logs",
         "description": "读取指定桌面实例最近的 systemd 运行日志（VNC / Web / 代理中继），便于故障排查。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "lines": {"type": "integer", "minimum": 10, "maximum": 200},
             },
         },
@@ -126,6 +316,7 @@ TOOLS = [
     {
         "name": "instance_create",
         "description": "创建一个新的隔离 XFCE4 桌面实例，支持 shared / env_proxy / netns_proxy 三种网络模式与独立时区/语言。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["name"],
@@ -142,6 +333,7 @@ TOOLS = [
     {
         "name": "instance_update",
         "description": "修改已有隔离桌面实例的名称、网络隔离模式、代理地址、分辨率、时区或语言。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["instance_id"],
@@ -159,6 +351,7 @@ TOOLS = [
     {
         "name": "instance_delete",
         "description": "删除隔离桌面实例（先自动停止全部服务并清理 netns），可选一并清理独立 HOME 数据。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["instance_id"],
@@ -171,6 +364,7 @@ TOOLS = [
     {
         "name": "proxy_test",
         "description": "测试上游 HTTP/HTTPS/SOCKS5/SOCKS5H 代理连通性、认证状态，并可选检测出站真实出口 IP 与地域（结果自动打码）。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["proxy_url"],
@@ -183,10 +377,11 @@ TOOLS = [
     {
         "name": "instance_exit_ip",
         "description": "检测默认桌面或指定隔离实例当前生效的出站真实出口 IP、地域与运营商信息。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "endpoints": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -198,15 +393,17 @@ TOOLS = [
     {
         "name": "deps_install",
         "description": "提交后台异步任务，一键安装缺失的 XFCE4、TigerVNC、websockify、noVNC 与网络隔离基础依赖。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "apps_list",
         "description": "枚举当前环境已安装的桌面 GUI 应用（.desktop 条目），支持关键词筛选。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "query": {"type": "string", "description": "按名称/说明过滤关键词"},
             },
         },
@@ -214,11 +411,12 @@ TOOLS = [
     {
         "name": "apps_launch",
         "description": "在指定的运行中 XFCE4 桌面实例（及其隔离命名空间）中异步拉起已安装的 GUI 应用。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["desktop_id"],
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
                 "desktop_id": {"type": "string", "description": ".desktop 文件名，如 xfce4-terminal.desktop"},
             },
         },
@@ -226,16 +424,18 @@ TOOLS = [
     {
         "name": "apps_managed",
         "description": "列出指定桌面实例已安装的受管 AppImage 应用，以及推荐 APT 应用安装状态。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "instance_id": {"type": "string", "description": "实例 ID，默认 default"},
+                "instance_id": {"type": "string", "description": "实例 ID 或名称，默认 default"},
             },
         },
     },
     {
         "name": "apps_install",
         "description": "提交后台异步应用安装任务（支持 apt / deb / appimage），立即返回 job_id 避免单次调用超时。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["kind"],
@@ -252,6 +452,7 @@ TOOLS = [
     {
         "name": "apps_uninstall",
         "description": "提交后台异步应用卸载任务（支持 apt / appimage，自动拦截核心系统包及级联卸载）。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["kind", "target"],
@@ -265,6 +466,7 @@ TOOLS = [
     {
         "name": "jobs_list",
         "description": "列出近期异步应用或依赖安装/卸载后台任务。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -275,6 +477,7 @@ TOOLS = [
     {
         "name": "job_status",
         "description": "查询指定异步任务的实时状态与最近输出日志。",
+        "_meta": APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "required": ["job_id"],
@@ -523,6 +726,42 @@ def find_instance(registry: dict, instance_id: str) -> dict | None:
         if item.get("id") == instance_id:
             return item
     return None
+
+def resolve_target_instance(
+    target: str | None,
+    registry: dict | None = None,
+    *,
+    allow_default: bool = True,
+    allow_missing: bool = False,
+    allow_unregistered_id: bool = False,
+) -> str | None:
+    """按 ID 或显示名称解析目标桌面实例（支持 default/默认/默认桌面、精确 ID、不区分大小写唯一名称）。"""
+    raw = str(target or "").strip()
+    if not raw or raw.lower() == DEFAULT_INSTANCE_ID or raw in ("默认", "默认桌面", "默认 XFCE4 桌面"):
+        if not allow_default:
+            raise ValueError("不允许对默认桌面 default 执行此操作")
+        return DEFAULT_INSTANCE_ID
+
+    reg = registry if registry is not None else load_registry()
+    for item in reg["instances"]:
+        if item.get("id") == raw:
+            return raw
+
+    low = raw.lower()
+    matches = [item for item in reg["instances"] if str(item.get("name", "")).strip().lower() == low]
+    if len(matches) == 1:
+        return str(matches[0]["id"])
+    if len(matches) > 1:
+        desc = ", ".join(f"{m.get('name')}({m.get('id')})" for m in matches)
+        raise ValueError(f"存在多个同名实例 {raw!r}，请改用具体实例 ID：{desc}")
+
+    if allow_missing:
+        return None
+    if allow_unregistered_id and INSTANCE_ID_RE.match(raw):
+        return raw
+    if INSTANCE_ID_RE.match(raw):
+        raise ValueError(f"未找到隔离实例: {raw}")
+    raise ValueError(f"未找到名为 {raw!r} 的桌面实例")
 
 def allocate_port(registry: dict) -> int:
     used = {DEFAULT_PORT}
@@ -1420,18 +1659,23 @@ def _start_desktop_locked(args: dict) -> dict:
         raise
 
 def tool_desktop_start(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
-    return _with_lock(instance_lock_path(instance_id), lambda: _start_desktop_locked(args))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
+    resolved_args = dict(args)
+    resolved_args["instance_id"] = instance_id
+    return _with_lock(instance_lock_path(instance_id), lambda: _start_desktop_locked(resolved_args))
 
 def tool_desktop_stop(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target, allow_unregistered_id=True)
     def _do_stop() -> dict:
         stop_units(instance_id)
         return {"id": instance_id, "stopped": True}
     return _with_lock(instance_lock_path(instance_id), _do_stop)
 
 def tool_desktop_logs(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target, allow_unregistered_id=True)
     lines = max(10, min(int(args.get("lines", 40)), 200))
     units = [vnc_unit_name(instance_id), web_unit_name(instance_id)]
     if instance_id != DEFAULT_INSTANCE_ID:
@@ -1489,7 +1733,8 @@ def _instance_network_mode(instance_id: str) -> str:
     return resolve_record_network_mode(rec) if rec else "shared"
 
 def tool_desktop_resize(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     width = int(args.get("width", 0))
     height = int(args.get("height", 0))
     res_str = validate_resolution(f"{width}x{height}")
@@ -1731,7 +1976,8 @@ def tool_proxy_test(args: dict) -> dict:
     return result
 
 def tool_instance_exit_ip(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     endpoints = _parse_custom_endpoints(args.get("endpoints"))
     if instance_id == DEFAULT_INSTANCE_ID:
         res = netns_proxy.probe_exit_ip(timeout=10.0, endpoints=endpoints)
@@ -1837,7 +2083,8 @@ def collect_desktop_entries(instance_id: str) -> dict[str, dict]:
     return entries
 
 def tool_apps_list(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     query = (args.get("query") or "").strip().lower()
     entries = list(collect_desktop_entries(instance_id).values())
     if query:
@@ -1859,7 +2106,8 @@ def build_launch_argv(exec_line: str, terminal: bool) -> list[str]:
     return argv
 
 def tool_apps_launch(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     desktop_id = (args.get("desktop_id") or "").strip()
     if not desktop_id or "/" in desktop_id or ".." in desktop_id or not desktop_id.endswith(".desktop"):
         raise ValueError("desktop_id 无效，必须为 .desktop 文件名")
@@ -1932,22 +2180,16 @@ def tool_apps_launch(args: dict) -> dict:
     return {"instance_id": instance_id, "desktop_id": desktop_id, "name": entry["name"], "launched": True}
 
 def tool_apps_managed(args: dict) -> dict:
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
-    if instance_id != DEFAULT_INSTANCE_ID:
-        registry = load_registry()
-        if find_instance(registry, instance_id) is None:
-            raise ValueError(f"未找到隔离实例: {instance_id}")
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     result = app_manager.list_managed_apps(instance_home_dir(instance_id))
     result["instance_id"] = instance_id
     return result
 
 def tool_apps_install(args: dict) -> dict:
     kind = str(args.get("kind", "")).strip()
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
-    if instance_id != DEFAULT_INSTANCE_ID:
-        registry = load_registry()
-        if find_instance(registry, instance_id) is None:
-            raise ValueError(f"未找到隔离实例: {instance_id}")
+    raw_target = args.get("instance_id") if args.get("instance_id") is not None else args.get("target", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_target)
     target_home = str(instance_home_dir(instance_id))
     ensure_runtime_root()
 
@@ -1990,11 +2232,8 @@ def tool_apps_install(args: dict) -> dict:
 def tool_apps_uninstall(args: dict) -> dict:
     kind = str(args.get("kind", "")).strip()
     target = str(args.get("target", "")).strip()
-    instance_id = validate_instance_id(args.get("instance_id", DEFAULT_INSTANCE_ID))
-    if instance_id != DEFAULT_INSTANCE_ID:
-        registry = load_registry()
-        if find_instance(registry, instance_id) is None:
-            raise ValueError(f"未找到隔离实例: {instance_id}")
+    raw_inst = args.get("instance_id", DEFAULT_INSTANCE_ID)
+    instance_id = resolve_target_instance(raw_inst)
     target_home = str(instance_home_dir(instance_id))
     ensure_runtime_root()
 
@@ -2027,7 +2266,650 @@ def tool_job_status(args: dict) -> dict:
     tail_lines = int(args.get("tail_lines", 60))
     return app_manager.read_job_status(runtime_root(), job_id, tail_lines=tail_lines)
 
+def _is_apt_installed(pkg: str) -> bool:
+    if shutil.which("dpkg-query") is None:
+        return False
+    res = run_cmd(["dpkg-query", "-W", "-f=${Status}\n", pkg], timeout=5.0)
+    return res.returncode == 0 and "install ok installed" in res.stdout
+
+def _inspect_target_state(instance_id: str, registry: dict | None = None) -> dict:
+    reg = registry if registry is not None else load_registry()
+    if instance_id == DEFAULT_INSTANCE_ID:
+        return inspect_desktop_state(
+            DEFAULT_INSTANCE_ID,
+            "默认 XFCE4 桌面",
+            DEFAULT_PORT,
+            "",
+            reg["default"].get("resolution") or default_resolution(),
+            "shared",
+        )
+    rec = find_instance(reg, instance_id)
+    if rec is None:
+        raise ValueError(f"未找到隔离实例: {instance_id}")
+    return inspect_desktop_state(
+        rec["id"],
+        rec["name"],
+        int(rec["port"]),
+        rec.get("proxy_url", ""),
+        rec.get("resolution") or default_resolution(),
+        resolve_record_network_mode(rec),
+        timezone=rec.get("timezone", ""),
+        locale=rec.get("locale", ""),
+    )
+
+def _resolve_desktop_entry(instance_id: str, app_query: str) -> dict:
+    """支持按 .desktop ID、去后缀 stem 或应用名称模糊匹配唯一 GUI 应用条目。"""
+    raw = str(app_query or "").strip()
+    if not raw:
+        raise ValueError("请指定要启动的应用（.desktop ID 或应用名称）")
+    entries = collect_desktop_entries(instance_id)
+    if raw in entries:
+        return entries[raw]
+    if f"{raw}.desktop" in entries:
+        return entries[f"{raw}.desktop"]
+
+    low = raw.lower()
+    exact_hits = [
+        e for e in entries.values()
+        if e["id"].lower() == low
+        or e["id"].lower() == f"{low}.desktop"
+        or e["name"].lower() == low
+    ]
+    if len(exact_hits) == 1:
+        return exact_hits[0]
+
+    hits = [e for e in entries.values() if low in e["name"].lower() or low in e["id"].lower()]
+    if not hits:
+        hits = [e for e in entries.values() if low in e["comment"].lower()]
+    if len(hits) == 1:
+        return hits[0]
+    if len(hits) > 1:
+        pref = [e for e in hits if e["name"].lower().startswith(low) or e["id"].lower().startswith(low)]
+        if len(pref) == 1:
+            return pref[0]
+        candidates = ", ".join(f"{e['name']}({e['id']})" for e in hits[:8])
+        raise ValueError(f"应用 {raw!r} 匹配到多个候选，请改用精确 .desktop ID：{candidates}")
+    raise ValueError(f"未找到已安装的应用 {raw!r}（可先调用 desktop_app(action='list') 查看可用应用）")
+
+def tool_desktop_status(args: dict) -> dict:
+    ov = tool_desktop_overview({})
+    deps = ov["dependencies"]
+    jobs = app_manager.list_jobs(runtime_root(), limit=10)
+    running_jobs = [j for j in jobs if j.get("status") in ("queued", "running")]
+
+    hints: list[str] = []
+    if not deps["ready"]:
+        hints.append(f"缺少基础依赖（{', '.join(deps['missing'])}），可调用 desktop_app(action='install_deps') 一键安装。")
+    all_desktops = [ov["default"], *ov["instances"]]
+    running_desktops = [d for d in all_desktops if d.get("running")]
+    degraded_desktops = [d for d in all_desktops if d.get("degraded")]
+    if degraded_desktops:
+        names = "、".join(d["name"] for d in degraded_desktops)
+        hints.append(f"检测到异常桌面（{names}），建议调用 desktop_diagnose 排查或 desktop_up 重新拉起。")
+    if not running_desktops and deps["ready"]:
+        hints.append("当前暂无运行中的桌面，可调用 desktop_up(target='default') 启动默认桌面，或指定新名称创建隔离桌面。")
+    elif running_desktops:
+        hints.append(f"当前有 {len(running_desktops)} 个桌面运行中，可直接打开返回的 url 访问图形界面。")
+    if running_jobs:
+        hints.append(f"有 {len(running_jobs)} 个后台任务进行中，可调用 desktop_app(action='job_status') 查看进度。")
+
+    result: dict = {
+        "version": ov["version"],
+        "dependencies_ready": deps["ready"],
+        "missing_deps": deps["missing"],
+        "netns_ready": deps["netns_ready"],
+        "default": ov["default"],
+        "instances": ov["instances"],
+        "running_jobs": running_jobs,
+        "hints": hints,
+    }
+
+    if args.get("include_exit_ip"):
+        exit_ips: dict[str, dict] = {}
+        for d in running_desktops:
+            try:
+                exit_ips[d["id"]] = tool_instance_exit_ip({"instance_id": d["id"]})
+            except Exception as exc:
+                exit_ips[d["id"]] = {"ok": False, "message": str(exc)}
+        result["exit_ips"] = exit_ips
+
+    if args.get("include_apps"):
+        apps_res = tool_apps_list({"instance_id": DEFAULT_INSTANCE_ID})
+        result["apps_summary"] = {
+            "total": apps_res["total"],
+            "sample": [{"id": a["id"], "name": a["name"]} for a in apps_res["apps"][:30]],
+        }
+    return result
+
+def tool_desktop_up(args: dict) -> dict:
+    target_raw = str(args.get("target") or "").strip() or DEFAULT_INSTANCE_ID
+    verify_exit_ip = bool(args.get("verify_exit_ip", False))
+    test_proxy = args.get("test_proxy", True) is not False
+
+    is_default = target_raw.lower() == DEFAULT_INSTANCE_ID or target_raw in ("默认", "默认桌面", "默认 XFCE4 桌面")
+    if is_default:
+        bad_fields = []
+        if str(args.get("proxy_url") or "").strip():
+            bad_fields.append("proxy_url")
+        if args.get("network_mode") and args.get("network_mode") != "shared":
+            bad_fields.append("network_mode")
+        if str(args.get("timezone") or "").strip():
+            bad_fields.append("timezone")
+        if str(args.get("locale") or "").strip():
+            bad_fields.append("locale")
+        if bad_fields:
+            raise ValueError(
+                f"默认桌面不支持 {', '.join(bad_fields)} 配置；请改用隔离实例名称（例如 target='独立工作区'）以启用独立代理、时区或语言。"
+            )
+        desired_res = validate_resolution(args["resolution"]) if args.get("resolution") else ""
+        before = _inspect_target_state(DEFAULT_INSTANCE_ID)
+        if before["running"]:
+            if desired_res and desired_res != before["resolution"]:
+                w_str, h_str = desired_res.split("x", 1)
+                tool_desktop_resize({"instance_id": DEFAULT_INSTANCE_ID, "width": int(w_str), "height": int(h_str)})
+                state = _inspect_target_state(DEFAULT_INSTANCE_ID)
+                action = "resized"
+            else:
+                state = before
+                action = "already_running"
+        else:
+            start_args = {"instance_id": DEFAULT_INSTANCE_ID}
+            if desired_res:
+                start_args["resolution"] = desired_res
+            state = tool_desktop_start(start_args)
+            action = "started"
+    else:
+        registry = load_registry()
+        existing_id = resolve_target_instance(target_raw, registry, allow_default=False, allow_missing=True)
+        proxy_provided = "proxy_url" in args and args["proxy_url"] is not None
+        raw_proxy = str(args.get("proxy_url") or "").strip() if proxy_provided else ""
+
+        if existing_id is None:
+            effective_proxy = validate_optional_proxy(raw_proxy) if raw_proxy else ("" if proxy_provided else default_proxy())
+            requested_mode = args.get("network_mode")
+            if not requested_mode:
+                requested_mode = "netns_proxy" if effective_proxy else "shared"
+            desired_mode = validate_network_mode(requested_mode, effective_proxy)
+            if effective_proxy and test_proxy:
+                probe = netns_proxy.test_proxy_connectivity(effective_proxy, timeout=8.0)
+                if not probe["ok"]:
+                    raise RuntimeError(f"上游代理连通性测试失败：{probe['message']}")
+            create_args: dict = {
+                "name": validate_name(target_raw),
+                "network_mode": desired_mode,
+                "proxy_url": effective_proxy,
+            }
+            if args.get("resolution"):
+                create_args["resolution"] = validate_resolution(args["resolution"])
+            if args.get("timezone"):
+                create_args["timezone"] = validate_timezone(args["timezone"])
+            if args.get("locale"):
+                create_args["locale"] = validate_locale(args["locale"])
+            created = tool_instance_create(create_args)
+            state = tool_desktop_start({"instance_id": created["id"]})
+            action = "created_and_started"
+        else:
+            rec = find_instance(registry, existing_id)
+            assert rec is not None
+            old_proxy = rec.get("proxy_url", "")
+            old_mode = resolve_record_network_mode(rec)
+            old_res = rec.get("resolution") or default_resolution()
+            old_tz = rec.get("timezone", "")
+            old_loc = rec.get("locale", "")
+
+            if proxy_provided:
+                if raw_proxy and raw_proxy == netns_proxy.mask_proxy_url(old_proxy):
+                    effective_proxy = old_proxy
+                else:
+                    effective_proxy = validate_optional_proxy(raw_proxy)
+            else:
+                effective_proxy = old_proxy
+
+            if args.get("network_mode"):
+                desired_mode = validate_network_mode(args["network_mode"], effective_proxy)
+            elif proxy_provided:
+                if effective_proxy:
+                    desired_mode = "netns_proxy" if old_mode == "shared" else old_mode
+                else:
+                    desired_mode = "shared"
+            else:
+                desired_mode = old_mode
+
+            desired_res = validate_resolution(args["resolution"]) if args.get("resolution") else old_res
+            desired_tz = validate_timezone(args["timezone"]) if ("timezone" in args and args["timezone"] is not None) else old_tz
+            desired_loc = validate_locale(args["locale"]) if ("locale" in args and args["locale"] is not None) else old_loc
+
+            restart_needed = (
+                effective_proxy != old_proxy
+                or desired_mode != old_mode
+                or desired_tz != old_tz
+                or desired_loc != old_loc
+            )
+            res_changed = desired_res != old_res
+            before = _inspect_target_state(existing_id, registry)
+
+            if effective_proxy and test_proxy and (restart_needed or not before["running"]):
+                probe = netns_proxy.test_proxy_connectivity(effective_proxy, timeout=8.0)
+                if not probe["ok"]:
+                    raise RuntimeError(f"上游代理连通性测试失败：{probe['message']}")
+
+            if restart_needed or res_changed:
+                tool_instance_update({
+                    "instance_id": existing_id,
+                    "network_mode": desired_mode,
+                    "proxy_url": effective_proxy,
+                    "resolution": desired_res,
+                    "timezone": desired_tz,
+                    "locale": desired_loc,
+                })
+
+            if before["running"]:
+                if restart_needed:
+                    tool_desktop_stop({"instance_id": existing_id})
+                    state = tool_desktop_start({"instance_id": existing_id})
+                    action = "updated_and_restarted"
+                elif res_changed:
+                    w_str, h_str = desired_res.split("x", 1)
+                    tool_desktop_resize({"instance_id": existing_id, "width": int(w_str), "height": int(h_str)})
+                    state = _inspect_target_state(existing_id)
+                    action = "resized"
+                else:
+                    state = before
+                    action = "already_running"
+            else:
+                state = tool_desktop_start({"instance_id": existing_id})
+                action = "updated_and_started" if (restart_needed or res_changed) else "started"
+
+    out: dict = {
+        "action": action,
+        "instance": state,
+        "next_steps": [
+            f"在浏览器中打开 {state['url']} 进入图形桌面" if state.get("url") else "检查桌面状态",
+            f"使用 desktop_app(action='launch', target={state['name']!r}, app='...') 直接启动 GUI 应用",
+            f"使用 desktop_down(target={state['name']!r}) 停止该桌面",
+        ],
+    }
+    if verify_exit_ip:
+        out["exit_ip"] = tool_instance_exit_ip({"instance_id": state["id"]})
+    return out
+
+def tool_desktop_down(args: dict) -> dict:
+    target_raw = str(args.get("target") or "").strip() or DEFAULT_INSTANCE_ID
+    delete = bool(args.get("delete", False))
+    remove_data = bool(args.get("remove_data", False))
+
+    if delete:
+        inst_id = resolve_target_instance(target_raw, allow_default=False, allow_missing=True)
+        if inst_id is None:
+            return {
+                "target": target_raw,
+                "id": "",
+                "stopped": True,
+                "deleted": True,
+                "already_absent": True,
+                "data_removed": False,
+            }
+        res = tool_instance_delete({"instance_id": inst_id, "remove_profile": remove_data})
+        return {
+            "target": target_raw,
+            "id": res["id"],
+            "stopped": True,
+            "deleted": True,
+            "already_absent": False,
+            "data_removed": res["profile_removed"],
+        }
+
+    inst_id = resolve_target_instance(target_raw, allow_unregistered_id=True)
+    assert inst_id is not None
+    res = tool_desktop_stop({"instance_id": inst_id})
+    return {
+        "target": target_raw,
+        "id": res["id"],
+        "stopped": True,
+        "deleted": False,
+    }
+
+def tool_desktop_app(args: dict) -> dict:
+    action = str(args.get("action") or "").strip()
+    target_raw = str(args.get("target") or "").strip() or DEFAULT_INSTANCE_ID
+
+    if action == "install_deps":
+        return tool_deps_install({})
+
+    if action == "job_status":
+        job_id = str(args.get("job_id") or "").strip()
+        if job_id:
+            return tool_job_status({"job_id": job_id, "tail_lines": int(args.get("tail_lines", 60))})
+        return tool_jobs_list({"limit": int(args.get("limit", 15))})
+
+    inst_id = resolve_target_instance(target_raw)
+    assert inst_id is not None
+
+    if action == "list":
+        listed = tool_apps_list({"instance_id": inst_id, "query": args.get("query", "")})
+        managed = tool_apps_managed({"instance_id": inst_id})
+        listed["managed_appimages"] = managed.get("appimages", [])
+        listed["recommended_apt"] = managed.get("recommended_apt", [])
+        return listed
+
+    if action == "launch":
+        app_query = str(args.get("app") or args.get("desktop_id") or "").strip()
+        entry = _resolve_desktop_entry(inst_id, app_query)
+        auto_start = args.get("auto_start", True) is not False
+        state = _inspect_target_state(inst_id)
+        auto_started = False
+        if not state["running"]:
+            if not auto_start:
+                raise RuntimeError("目标桌面未运行，请先启动桌面或开启 auto_start=true")
+            state = tool_desktop_start({"instance_id": inst_id})
+            auto_started = True
+        launched = tool_apps_launch({"instance_id": inst_id, "desktop_id": entry["id"]})
+        launched["auto_started"] = auto_started
+        launched["desktop_url"] = state.get("url", "")
+        return launched
+
+    if action == "install":
+        kind = str(args.get("kind") or "").strip()
+        packages = args.get("packages")
+        if not kind:
+            if packages:
+                kind = "apt"
+            elif args.get("app"):
+                kind = "apt"
+                packages = [str(args["app"]).strip()]
+        install_args: dict = {
+            "kind": kind,
+            "instance_id": inst_id,
+            "packages": packages,
+            "source": args.get("source", ""),
+            "name": args.get("name", ""),
+            "no_sandbox": bool(args.get("no_sandbox", False)),
+        }
+        return tool_apps_install(install_args)
+
+    if action == "uninstall":
+        kind = str(args.get("kind") or "").strip()
+        pkg_or_slug = str(args.get("app") or args.get("name") or "").strip()
+        if not kind:
+            kind = "apt"
+        return tool_apps_uninstall({"kind": kind, "target": pkg_or_slug, "instance_id": inst_id})
+
+    raise ValueError(f"不支持的 desktop_app action: {action!r}（可选 list / launch / install / uninstall / install_deps / job_status）")
+
+def tool_desktop_apply(args: dict) -> dict:
+    config = args.get("config")
+    if not isinstance(config, dict):
+        raise ValueError("config 必须为声明式配置 JSON 对象")
+    prune_extra = bool(args.get("prune_extra", False))
+    dry_run = bool(args.get("dry_run", False))
+
+    registry = load_registry()
+    plan: list[dict] = []
+
+    # 1. 预校验 default 配置
+    default_cfg = config.get("default")
+    default_state = _inspect_target_state(DEFAULT_INSTANCE_ID, registry)
+    if default_cfg is not None:
+        if not isinstance(default_cfg, dict):
+            raise ValueError("config.default 必须为对象")
+        desired_res = validate_resolution(default_cfg["resolution"]) if default_cfg.get("resolution") else ""
+        if desired_res and desired_res != default_state["resolution"]:
+            plan.append({
+                "op": "update_default",
+                "target": DEFAULT_INSTANCE_ID,
+                "changes": {"resolution": desired_res},
+            })
+        if "running" in default_cfg:
+            want_run = bool(default_cfg["running"])
+            if want_run and not default_state["running"]:
+                plan.append({"op": "start", "target": DEFAULT_INSTANCE_ID, "resolution": desired_res or default_state["resolution"]})
+            elif not want_run and default_state["running"]:
+                plan.append({"op": "stop", "target": DEFAULT_INSTANCE_ID})
+
+    # 2. 预校验 instances 配置并计算差异
+    inst_cfgs = config.get("instances")
+    matched_ids: set[str] = set()
+    if inst_cfgs is not None:
+        if not isinstance(inst_cfgs, list):
+            raise ValueError("config.instances 必须为数组")
+        seen_names: set[str] = set()
+        for idx, raw_item in enumerate(inst_cfgs):
+            if not isinstance(raw_item, dict):
+                raise ValueError(f"config.instances[{idx}] 必须为对象")
+            name = validate_name(raw_item.get("name", ""))
+            low_name = name.lower()
+            if low_name in seen_names:
+                raise ValueError(f"config.instances 中存在重复实例名称: {name}")
+            seen_names.add(low_name)
+
+            existing_id = resolve_target_instance(name, registry, allow_default=False, allow_missing=True)
+            if existing_id is None:
+                raw_proxy = str(raw_item.get("proxy_url") or "").strip()
+                proxy_url = validate_optional_proxy(raw_proxy)
+                req_mode = raw_item.get("network_mode") or ("netns_proxy" if proxy_url else "shared")
+                mode = validate_network_mode(req_mode, proxy_url)
+                res_str = validate_resolution(raw_item["resolution"]) if raw_item.get("resolution") else default_resolution()
+                tz = validate_timezone(raw_item.get("timezone", "")) if raw_item.get("timezone") else ""
+                loc = validate_locale(raw_item.get("locale", "")) if raw_item.get("locale") else ""
+                plan.append({
+                    "op": "create",
+                    "target": name,
+                    "params": {
+                        "name": name,
+                        "network_mode": mode,
+                        "proxy_url": proxy_url,
+                        "resolution": res_str,
+                        "timezone": tz,
+                        "locale": loc,
+                    },
+                    "display_proxy": netns_proxy.mask_proxy_url(proxy_url),
+                })
+                if raw_item.get("running") is True:
+                    plan.append({"op": "start", "target": name})
+            else:
+                matched_ids.add(existing_id)
+                rec = find_instance(registry, existing_id)
+                assert rec is not None
+                old_proxy = rec.get("proxy_url", "")
+                old_mode = resolve_record_network_mode(rec)
+                old_res = rec.get("resolution") or default_resolution()
+                old_tz = rec.get("timezone", "")
+                old_loc = rec.get("locale", "")
+
+                if "proxy_url" in raw_item and raw_item["proxy_url"] is not None:
+                    cand = str(raw_item["proxy_url"]).strip()
+                    if cand and cand == netns_proxy.mask_proxy_url(old_proxy):
+                        new_proxy = old_proxy
+                    else:
+                        new_proxy = validate_optional_proxy(cand)
+                else:
+                    new_proxy = old_proxy
+
+                if raw_item.get("network_mode"):
+                    new_mode = validate_network_mode(raw_item["network_mode"], new_proxy)
+                elif "proxy_url" in raw_item:
+                    new_mode = "netns_proxy" if (new_proxy and old_mode == "shared") else (old_mode if new_proxy else "shared")
+                else:
+                    new_mode = old_mode
+
+                new_res = validate_resolution(raw_item["resolution"]) if raw_item.get("resolution") else old_res
+                new_tz = validate_timezone(raw_item["timezone"]) if ("timezone" in raw_item and raw_item["timezone"] is not None) else old_tz
+                new_loc = validate_locale(raw_item["locale"]) if ("locale" in raw_item and raw_item["locale"] is not None) else old_loc
+
+                changes: dict = {}
+                if new_mode != old_mode:
+                    changes["network_mode"] = new_mode
+                if new_proxy != old_proxy:
+                    changes["proxy_url"] = netns_proxy.mask_proxy_url(new_proxy)
+                if new_res != old_res:
+                    changes["resolution"] = new_res
+                if new_tz != old_tz:
+                    changes["timezone"] = new_tz
+                if new_loc != old_loc:
+                    changes["locale"] = new_loc
+
+                cur_state = _inspect_target_state(existing_id, registry)
+                if changes:
+                    plan.append({
+                        "op": "update",
+                        "target": name,
+                        "instance_id": existing_id,
+                        "changes": changes,
+                        "_update_params": {
+                            "instance_id": existing_id,
+                            "network_mode": new_mode,
+                            "proxy_url": new_proxy,
+                            "resolution": new_res,
+                            "timezone": new_tz,
+                            "locale": new_loc,
+                        },
+                        "restart_required": cur_state["running"] and any(k != "resolution" for k in changes),
+                    })
+                if "running" in raw_item:
+                    want_run = bool(raw_item["running"])
+                    if want_run and not cur_state["running"]:
+                        plan.append({"op": "start", "target": name, "instance_id": existing_id})
+                    elif not want_run and cur_state["running"]:
+                        plan.append({"op": "stop", "target": name, "instance_id": existing_id})
+
+        if prune_extra:
+            for item in registry["instances"]:
+                if item["id"] not in matched_ids:
+                    plan.append({"op": "delete", "target": item["name"], "instance_id": item["id"]})
+
+    # 3. 预校验 apps.apt
+    apps_cfg = config.get("apps")
+    if apps_cfg is not None:
+        if not isinstance(apps_cfg, dict):
+            raise ValueError("config.apps 必须为对象")
+        if apps_cfg.get("apt"):
+            pkgs = app_manager.validate_apt_packages(apps_cfg["apt"])
+            missing_pkgs = [p for p in pkgs if not _is_apt_installed(p)]
+            if missing_pkgs:
+                plan.append({"op": "install_apt", "target": "default", "packages": missing_pkgs})
+
+    def _public_step(step: dict) -> dict:
+        out_step = {k: v for k, v in step.items() if not k.startswith("_") and k != "params"}
+        if step["op"] == "create":
+            out_step["network_mode"] = step["params"]["network_mode"]
+            out_step["resolution"] = step["params"]["resolution"]
+            if step.get("display_proxy"):
+                out_step["proxy_url"] = step["display_proxy"]
+        return out_step
+
+    public_plan = [_public_step(s) for s in plan]
+    if dry_run:
+        return {"dry_run": True, "plan": public_plan, "applied": [], "errors": []}
+
+    applied: list[dict] = []
+    errors: list[dict] = []
+    for step in plan:
+        op = step["op"]
+        try:
+            if op == "update_default":
+                new_res = step["changes"]["resolution"]
+                def _save_def() -> None:
+                    reg = load_registry()
+                    reg["default"]["resolution"] = new_res
+                    save_registry(reg)
+                _with_lock(registry_lock_file(), _save_def)
+                if _inspect_target_state(DEFAULT_INSTANCE_ID)["running"]:
+                    w_str, h_str = new_res.split("x", 1)
+                    tool_desktop_resize({"instance_id": DEFAULT_INSTANCE_ID, "width": int(w_str), "height": int(h_str)})
+                applied.append({"op": op, "target": DEFAULT_INSTANCE_ID, "resolution": new_res})
+            elif op == "create":
+                created = tool_instance_create(step["params"])
+                applied.append({"op": op, "target": step["target"], "id": created["id"]})
+            elif op == "update":
+                tool_instance_update(step["_update_params"])
+                if step.get("restart_required"):
+                    tool_desktop_stop({"instance_id": step["instance_id"]})
+                    tool_desktop_start({"instance_id": step["instance_id"]})
+                elif "resolution" in step["changes"] and _inspect_target_state(step["instance_id"])["running"]:
+                    w_str, h_str = step["changes"]["resolution"].split("x", 1)
+                    tool_desktop_resize({"instance_id": step["instance_id"], "width": int(w_str), "height": int(h_str)})
+                applied.append({"op": op, "target": step["target"], "id": step["instance_id"], "changes": step["changes"]})
+            elif op == "start":
+                tgt = step.get("instance_id") or step["target"]
+                st = tool_desktop_start({"instance_id": tgt})
+                applied.append({"op": op, "target": step["target"], "id": st["id"], "url": st.get("url", "")})
+            elif op == "stop":
+                tgt = step.get("instance_id") or step["target"]
+                tool_desktop_stop({"instance_id": tgt})
+                applied.append({"op": op, "target": step["target"]})
+            elif op == "delete":
+                tool_instance_delete({"instance_id": step["instance_id"], "remove_profile": False})
+                applied.append({"op": op, "target": step["target"], "id": step["instance_id"]})
+            elif op == "install_apt":
+                job = tool_apps_install({"kind": "apt", "packages": step["packages"]})
+                applied.append({"op": op, "packages": step["packages"], "job_id": job.get("job_id")})
+        except Exception as exc:
+            errors.append({"op": op, "target": step.get("target", ""), "error": str(exc)})
+
+    return {"dry_run": False, "plan": public_plan, "applied": applied, "errors": errors}
+
+def tool_desktop_diagnose(args: dict) -> dict:
+    target_raw = str(args.get("target") or "").strip() or DEFAULT_INSTANCE_ID
+    check_exit = args.get("check_exit_ip", True) is not False
+    include_logs = args.get("include_logs", True) is not False
+    lines = max(10, min(int(args.get("lines", 30)), 200))
+
+    deps = check_dependencies()
+    inst_id = resolve_target_instance(target_raw)
+    assert inst_id is not None
+    state = _inspect_target_state(inst_id)
+
+    issues: list[str] = []
+    next_actions: list[str] = []
+    if not deps["ready"]:
+        issues.append(f"缺少基础运行依赖: {', '.join(deps['missing'])}")
+        next_actions.append("调用 desktop_app(action='install_deps') 一键安装缺失的基础组件。")
+    if state["network_mode"] == "netns_proxy" and not deps["netns_ready"]:
+        issues.append(f"缺少网络隔离组件: {', '.join(deps['netns_missing'])}")
+        next_actions.append("调用 desktop_app(action='install_deps') 补齐 iproute2 / iptables 等组件。")
+    if state["degraded"]:
+        issues.append("桌面处于半启动降级状态（部分 systemd 单元异常）。")
+        next_actions.append(f"调用 desktop_up(target={state['name']!r}) 自动清理残留并重新拉起。")
+    elif not state["running"]:
+        issues.append("目标桌面当前未运行。")
+        next_actions.append(f"调用 desktop_up(target={state['name']!r}) 启动桌面。")
+    elif not state["keyring_ready"] and shutil.which("gnome-keyring-daemon"):
+        issues.append("GNOME Keyring 未处于已解锁状态（浏览器可能弹窗请求密钥环密码）。")
+        next_actions.append(f"检查 VNC 会话日志，或调用 desktop_down + desktop_up 重启 {state['name']}。")
+
+    out: dict = {
+        "target": target_raw,
+        "instance_id": inst_id,
+        "dependencies": deps,
+        "target_state": state,
+    }
+    if check_exit:
+        try:
+            exit_info = tool_instance_exit_ip({"instance_id": inst_id})
+            out["exit_ip"] = exit_info
+            if not exit_info.get("ok"):
+                issues.append(f"出口 IP 探测失败: {exit_info.get('message', '')}")
+                next_actions.append("核对上游代理地址、认证信息或网络连通性。")
+        except Exception as exc:
+            out["exit_ip"] = {"ok": False, "message": str(exc)}
+            issues.append(f"出口 IP 探测异常: {exc}")
+
+    if include_logs:
+        out["logs"] = tool_desktop_logs({"instance_id": inst_id, "lines": lines}).get("logs", {})
+
+    out["issues"] = issues
+    out["next_actions"] = next_actions or ["当前未发现异常，桌面与网络状态正常。"]
+    return out
+
 DISPATCH = {
+    # 面向模型与侧边栏的 6 个高层幂等工具
+    "desktop_status": tool_desktop_status,
+    "desktop_up": tool_desktop_up,
+    "desktop_down": tool_desktop_down,
+    "desktop_app": tool_desktop_app,
+    "desktop_apply": tool_desktop_apply,
+    "desktop_diagnose": tool_desktop_diagnose,
+    # 侧边栏控制台专用 18 个细粒度工具（保持 100% 兼容）
     "desktop_overview": tool_desktop_overview,
     "desktop_start": tool_desktop_start,
     "desktop_stop": tool_desktop_stop,

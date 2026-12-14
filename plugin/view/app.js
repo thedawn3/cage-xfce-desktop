@@ -131,27 +131,30 @@ const elRefresh = document.getElementById("btn-refresh");
 
 const elDefaultDot = document.getElementById("default-dot");
 const elDefaultBadge = document.getElementById("default-badge");
+const elDefaultKeyringBadge = document.getElementById("default-keyring-badge");
 const elDefaultMeta = document.getElementById("default-meta");
+const btnDefaultPrimary = document.getElementById("btn-default-primary");
+const btnDefaultStop = document.getElementById("btn-default-stop");
+const btnDefaultExitIp = document.getElementById("btn-default-exit-ip");
 const elDefaultRes = document.getElementById("default-res");
 const btnDefaultResize = document.getElementById("btn-default-resize");
-const btnDefaultExitIp = document.getElementById("btn-default-exit-ip");
-const btnDefaultLogs = document.getElementById("btn-default-logs");
-const btnDefaultOpen = document.getElementById("btn-default-open");
 const btnDefaultCopy = document.getElementById("btn-default-copy");
-const btnDefaultToggle = document.getElementById("btn-default-toggle");
+const btnDefaultLogs = document.getElementById("btn-default-logs");
 const elDefaultExitInfo = document.getElementById("default-exit-info");
 
 const elInstancesCount = document.getElementById("instances-count");
 const elInstancesList = document.getElementById("instances-list");
+const btnExportConfig = document.getElementById("btn-export-config");
 const btnToggleCreate = document.getElementById("btn-toggle-create");
 const elCreatePanel = document.getElementById("create-panel");
 const elNewName = document.getElementById("new-name");
-const elNewRes = document.getElementById("new-res");
 const elNewNetMode = document.getElementById("new-net-mode");
+const elNewProxyWrap = document.getElementById("new-proxy-wrap");
 const elNewProxyLabel = document.getElementById("new-proxy-label");
 const elNewProxy = document.getElementById("new-proxy");
 const btnNewProxyTest = document.getElementById("btn-new-proxy-test");
 const elNewProxyHint = document.getElementById("new-proxy-hint");
+const elNewRes = document.getElementById("new-res");
 const elNewTz = document.getElementById("new-tz");
 const elNewLocale = document.getElementById("new-locale");
 const btnCancelCreate = document.getElementById("btn-cancel-create");
@@ -186,19 +189,20 @@ const btnLogsClose = document.getElementById("btn-logs-close");
 const elAppsCount = document.getElementById("apps-count");
 const elAppsTarget = document.getElementById("apps-target");
 const elAppsSearch = document.getElementById("apps-search");
+const elAppsAutoWakeHint = document.getElementById("apps-auto-wake-hint");
 const elAppsList = document.getElementById("apps-list");
 
 const MODE_LABELS = {
-  shared: "共享当前网络",
-  env_proxy: "应用级代理",
-  netns_proxy: "netns 强隔离",
+  shared: "共享网络",
+  env_proxy: "应用代理",
+  netns_proxy: "强隔离代理",
 };
 
 const VIA_LABELS = {
   direct: "直连出口",
   proxy: "代理出口",
   proxy_url: "代理出口",
-  netns_egress: "netns 独立出口",
+  netns_egress: "强隔离独立出口",
 };
 
 const RESOLUTION_PRESETS = ["1280x800", "1440x900", "1920x1080", "2560x1440"];
@@ -217,6 +221,7 @@ function setBusy(state) {
   busy = state;
   elRefresh.disabled = state;
   btnInstallDeps.disabled = state;
+  btnExportConfig.disabled = state;
   btnSubmitCreate.disabled = state;
   btnAptInstall.disabled = state;
   btnDebInstall.disabled = state;
@@ -247,33 +252,36 @@ function ensureResolutionOption(selectEl, value) {
   selectEl.value = value;
 }
 
-function syncProxyFieldState(modeSelect, proxyInput, testBtn, labelEl) {
+function syncProxyFieldState(modeSelect, proxyWrap, proxyInput, testBtn, labelEl) {
   const mode = modeSelect.value;
-  const disabled = mode === "shared";
-  proxyInput.disabled = disabled;
-  testBtn.disabled = busy || disabled;
+  const isShared = mode === "shared";
+  if (proxyWrap) {
+    proxyWrap.hidden = isShared;
+  }
+  proxyInput.disabled = isShared;
+  testBtn.disabled = busy || isShared;
   if (labelEl) {
     if (mode === "netns_proxy") {
-      labelEl.textContent = "上游代理地址 *（netns 强隔离必填；支持 http / https / socks5 / socks5h，密码自动打码）";
+      labelEl.textContent = "代理地址 *（强隔离必填，支持 http / https / socks5 / socks5h，密码自动打码）";
     } else if (mode === "env_proxy") {
-      labelEl.textContent = "上游代理地址（支持 http / https / socks5 / socks5h，可带认证；密码自动打码）";
+      labelEl.textContent = "代理地址（支持 http / https / socks5 / socks5h，密码自动打码）";
     } else {
-      labelEl.textContent = "上游代理地址（当前为共享网络模式，无需填写代理）";
+      labelEl.textContent = "代理地址（共享网络无需填写）";
     }
   }
 }
 
 function formatExitIpLine(res) {
   if (!res) return "";
-  if (res.loading) return "正在探测真实出口 IP 与地域…";
+  if (res.loading) return "正在检测出口 IP 与地域…";
   if (!res.ok) return `出口检测失败：${res.message || "未知错误"}`;
   const parts = [`出口 IP: ${res.ip}`];
   if (res.location) parts.push(`地域: ${res.location}`);
-  if (res.org) parts.push(`ISP/ASN: ${res.org}`);
+  if (res.org) parts.push(`运营商: ${res.org}`);
   const viaLabel = VIA_LABELS[res.via] || res.via || "";
-  if (viaLabel) parts.push(`路径: ${viaLabel}`);
+  if (viaLabel) parts.push(viaLabel);
   if (typeof res.latency_ms === "number") parts.push(`${res.latency_ms} ms`);
-  if (res.instance_running === false) parts.push("（按实例已配置代理预检）");
+  if (res.instance_running === false) parts.push("（按已配置代理预检）");
   return parts.join(" · ");
 }
 
@@ -303,11 +311,11 @@ async function openDesktopUrl(url) {
   }
 }
 
-async function copyDesktopUrl(url) {
-  if (!url) return;
+async function copyText(text, successMsg) {
+  if (!text) return;
   try {
-    await request("ui/copy", { text: url });
-    await notify("已复制 noVNC 桌面地址");
+    await request("ui/copy", { text });
+    await notify(successMsg);
   } catch (err) {
     await notify(`复制失败: ${err.message}`, "error");
   }
@@ -317,18 +325,18 @@ async function testProxyUrl(proxyUrl, hintEl) {
   const url = (proxyUrl || "").trim();
   if (!url) {
     hintEl.className = "hint err";
-    hintEl.textContent = "请先填写代理地址再测试。";
+    hintEl.textContent = "请先填写代理地址再测速。";
     return;
   }
   hintEl.className = "hint";
-  hintEl.textContent = "正在探测上游代理连通性与出口 IP…";
+  hintEl.textContent = "正在测速并检测出口 IP…";
   try {
     const res = await callTool("proxy_test", { proxy_url: url, check_exit_ip: true });
     if (res.ok) {
       hintEl.className = "hint ok";
       const extra = res.exit_ok && res.ip
         ? ` · 出口 ${res.ip}${res.location ? `（${res.location}）` : ""}`
-        : (res.exit_error ? ` · 出口探测提示：${res.exit_error}` : "");
+        : (res.exit_error ? ` · 出口提示：${res.exit_error}` : "");
       hintEl.textContent = `${res.message}（${res.proxy}，握手 ${res.latency_ms} ms）${extra}`;
     } else {
       hintEl.className = "hint err";
@@ -336,7 +344,7 @@ async function testProxyUrl(proxyUrl, hintEl) {
     }
   } catch (err) {
     hintEl.className = "hint err";
-    hintEl.textContent = `测试失败：${err.message}`;
+    hintEl.textContent = `测速失败：${err.message}`;
   }
 }
 
@@ -374,10 +382,33 @@ async function showInstanceLogs(instanceId, displayName) {
   }
 }
 
+function buildExportConfigJson() {
+  if (!overview) return "";
+  const cfg = {
+    default: {
+      resolution: overview.default?.resolution || "1440x900",
+      running: Boolean(overview.default?.running),
+    },
+    instances: (overview.instances || []).map((inst) => {
+      const entry = {
+        name: inst.name,
+        network_mode: inst.network_mode || "shared",
+        resolution: inst.resolution || "1440x900",
+        running: Boolean(inst.running),
+      };
+      if (inst.proxy_url) entry.proxy_url = inst.proxy_url;
+      if (inst.timezone) entry.timezone = inst.timezone;
+      if (inst.locale) entry.locale = inst.locale;
+      return entry;
+    }),
+  };
+  return JSON.stringify(cfg, null, 2);
+}
+
 function renderDefaultCard() {
   if (!overview) return;
   const d = overview.default;
-  elDefaultDot.className = `status-dot${d.running ? " running" : ""}`;
+  elDefaultDot.className = `status-dot${d.degraded ? " degraded" : d.running ? " running" : ""}`;
   if (d.degraded) {
     elDefaultBadge.className = "badge warn";
     elDefaultBadge.textContent = "异常降级";
@@ -385,19 +416,22 @@ function renderDefaultCard() {
     elDefaultBadge.className = `badge${d.running ? " ok" : ""}`;
     elDefaultBadge.textContent = d.running ? "运行中" : "已停止";
   }
+  elDefaultKeyringBadge.hidden = !(d.running && d.keyring_ready);
+
   const parts = [`端口 ${d.port}`];
   if (d.display) parts.push(`DISPLAY ${d.display}`);
   if (d.resolution) parts.push(d.resolution);
   elDefaultMeta.textContent = parts.join(" · ");
   ensureResolutionOption(elDefaultRes, d.resolution || "1440x900");
 
-  btnDefaultOpen.disabled = busy || !d.running || !d.url;
-  btnDefaultCopy.disabled = busy || !d.running || !d.url;
-  btnDefaultResize.disabled = busy || !d.running;
+  btnDefaultPrimary.textContent = d.running ? "打开桌面" : "启动并打开";
+  btnDefaultPrimary.disabled = busy;
+  btnDefaultStop.hidden = !d.running;
+  btnDefaultStop.disabled = busy;
   btnDefaultExitIp.disabled = busy;
+  btnDefaultResize.disabled = busy || !d.running;
+  btnDefaultCopy.disabled = busy || !d.running || !d.url;
   btnDefaultLogs.disabled = busy;
-  btnDefaultToggle.disabled = busy;
-  btnDefaultToggle.textContent = d.running ? "停止桌面" : "启动桌面";
   applyExitLine(elDefaultExitInfo, exitIpCache.get("default"));
 }
 
@@ -409,7 +443,7 @@ function renderInstances() {
   if (list.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "暂无隔离实例，可点击右上角「新建隔离实例」创建独立 HOME、独立端口与独立 netns 代理隔离的 XFCE4 桌面。";
+    empty.textContent = "暂无独立桌面，可点击右上角「新建独立桌面」创建带独立数据目录与专属代理的隔离桌面。";
     elInstancesList.appendChild(empty);
     return;
   }
@@ -425,7 +459,7 @@ function renderInstances() {
     const titleGroup = document.createElement("div");
     titleGroup.className = "card-title-group";
     const dot = document.createElement("span");
-    dot.className = `status-dot${inst.running ? " running" : ""}`;
+    dot.className = `status-dot${inst.degraded ? " degraded" : inst.running ? " running" : ""}`;
     const nameEl = document.createElement("span");
     nameEl.className = "instance-name";
     nameEl.textContent = inst.name;
@@ -442,78 +476,78 @@ function renderInstances() {
     modeBadge.textContent = MODE_LABELS[inst.network_mode] || inst.network_mode;
     titleGroup.append(dot, nameEl, badge, modeBadge);
 
+    if (inst.running && inst.keyring_ready) {
+      const krBadge = document.createElement("span");
+      krBadge.className = "badge ok";
+      krBadge.textContent = "密钥环已解锁";
+      titleGroup.appendChild(krBadge);
+    }
+
     const actions = document.createElement("div");
     actions.className = "instance-actions";
 
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "btn sm primary";
-    openBtn.textContent = "打开桌面";
-    openBtn.disabled = busy || !inst.running || !inst.url;
-    openBtn.addEventListener("click", () => void openDesktopUrl(inst.url));
+    if (inst.running) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn sm primary";
+      openBtn.textContent = "打开桌面";
+      openBtn.disabled = busy || !inst.url;
+      openBtn.addEventListener("click", () => void openDesktopUrl(inst.url));
 
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "btn sm";
-    toggleBtn.textContent = inst.running ? "停止" : "启动";
-    toggleBtn.disabled = busy;
-    toggleBtn.addEventListener("click", () => void toggleInstance(inst));
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "btn sm";
+      stopBtn.textContent = "停止";
+      stopBtn.disabled = busy;
+      stopBtn.addEventListener("click", () => void stopInstance(inst));
 
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "btn sm";
-    copyBtn.textContent = "复制地址";
-    copyBtn.disabled = busy || !inst.running || !inst.url;
-    copyBtn.addEventListener("click", () => void copyDesktopUrl(inst.url));
+      const exitBtn = document.createElement("button");
+      exitBtn.type = "button";
+      exitBtn.className = "btn sm";
+      exitBtn.textContent = "出口 IP";
+      exitBtn.disabled = busy;
+      exitBtn.addEventListener("click", () => void probeInstanceExitIp(inst.id, inst.name));
 
-    const exitBtn = document.createElement("button");
-    exitBtn.type = "button";
-    exitBtn.className = "btn sm";
-    exitBtn.textContent = "检测出口 IP";
-    exitBtn.disabled = busy;
-    exitBtn.addEventListener("click", () => void probeInstanceExitIp(inst.id, inst.name));
+      actions.append(openBtn, stopBtn, exitBtn);
+    } else {
+      const startOpenBtn = document.createElement("button");
+      startOpenBtn.type = "button";
+      startOpenBtn.className = "btn sm primary";
+      startOpenBtn.textContent = "启动并打开";
+      startOpenBtn.disabled = busy;
+      startOpenBtn.addEventListener("click", () => void startAndOpenInstance(inst));
 
-    const logsBtn = document.createElement("button");
-    logsBtn.type = "button";
-    logsBtn.className = "btn sm";
-    logsBtn.textContent = "查看日志";
-    logsBtn.disabled = busy;
-    logsBtn.addEventListener("click", () => void showInstanceLogs(inst.id, inst.name));
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn sm";
+      editBtn.textContent = editingId === inst.id ? "收起配置" : "配置";
+      editBtn.disabled = busy;
+      editBtn.addEventListener("click", () => {
+        editingId = editingId === inst.id ? "" : inst.id;
+        renderInstances();
+      });
 
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "btn sm";
-    editBtn.textContent = editingId === inst.id ? "收起配置" : "配置";
-    editBtn.disabled = busy;
-    editBtn.addEventListener("click", () => {
-      editingId = editingId === inst.id ? "" : inst.id;
-      renderInstances();
-    });
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn sm danger";
+      delBtn.textContent = "删除";
+      delBtn.disabled = busy;
+      delBtn.addEventListener("click", () => void deleteInstance(inst));
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn sm danger";
-    delBtn.textContent = "删除";
-    delBtn.disabled = busy;
-    delBtn.addEventListener("click", () => void deleteInstance(inst));
+      actions.append(startOpenBtn, editBtn, delBtn);
+    }
 
-    actions.append(openBtn, toggleBtn, copyBtn, exitBtn, logsBtn, editBtn, delBtn);
     top.append(titleGroup, actions);
 
     const meta = document.createElement("div");
     meta.className = "instance-meta";
     const metaItems = [
-      `ID: ${inst.id}`,
-      `端口: ${inst.port}`,
-      `分辨率: ${inst.resolution || "1440x900"}`,
+      `端口 ${inst.port}`,
+      inst.resolution || "1440x900",
     ];
-    if (inst.display) metaItems.push(`DISPLAY: ${inst.display}`);
-    metaItems.push(`代理: ${inst.proxy_url || "无"}`);
-    if (inst.timezone) metaItems.push(`TZ: ${inst.timezone}`);
-    if (inst.locale) metaItems.push(`LANG: ${inst.locale}`);
-    if (inst.network_mode === "netns_proxy" && (inst.running || inst.degraded)) {
-      metaItems.push(`隔离态: netns=${inst.netns_active ? "on" : "off"} egress=${inst.egress_active ? "on" : "off"} relay=${inst.relay_active ? "on" : "off"}`);
-    }
+    if (inst.proxy_url) metaItems.push(`代理 ${inst.proxy_url}`);
+    if (inst.timezone) metaItems.push(`TZ ${inst.timezone}`);
+    if (inst.locale) metaItems.push(`LANG ${inst.locale}`);
     for (const text of metaItems) {
       const span = document.createElement("span");
       span.textContent = text;
@@ -522,13 +556,28 @@ function renderInstances() {
 
     card.append(top, meta);
 
+    const exitLine = document.createElement("div");
+    exitLine.className = "exit-line";
+    applyExitLine(exitLine, exitIpCache.get(inst.id));
+    card.appendChild(exitLine);
+
+    const more = document.createElement("details");
+    more.className = "more-box";
+    const summary = document.createElement("summary");
+    summary.textContent = inst.running
+      ? "更多操作（分辨率 / 复制 / 日志 / 配置 / 删除）"
+      : "更多操作（出口 IP / 日志 / ID）";
+    const moreBody = document.createElement("div");
+    moreBody.className = "more-body";
+
+    const moreRow = document.createElement("div");
+    moreRow.className = "control-row";
+
     if (inst.running) {
-      const resRow = document.createElement("div");
-      resRow.className = "control-row";
       const resLabel = document.createElement("label");
       resLabel.className = "field-inline";
       const resSpan = document.createElement("span");
-      resSpan.textContent = "动态分辨率";
+      resSpan.textContent = "分辨率";
       const resSel = document.createElement("select");
       for (const preset of RESOLUTION_PRESETS) {
         const opt = document.createElement("option");
@@ -552,14 +601,64 @@ function renderInstances() {
           await refreshOverview();
         });
       });
-      resRow.append(resLabel, applyResBtn);
-      card.appendChild(resRow);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn sm";
+      copyBtn.textContent = "复制地址";
+      copyBtn.disabled = busy || !inst.url;
+      copyBtn.addEventListener("click", () => void copyText(inst.url, "已复制桌面地址"));
+
+      const logsBtn = document.createElement("button");
+      logsBtn.type = "button";
+      logsBtn.className = "btn sm";
+      logsBtn.textContent = "查看日志";
+      logsBtn.disabled = busy;
+      logsBtn.addEventListener("click", () => void showInstanceLogs(inst.id, inst.name));
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn sm";
+      editBtn.textContent = editingId === inst.id ? "收起配置" : "配置";
+      editBtn.disabled = busy;
+      editBtn.addEventListener("click", () => {
+        editingId = editingId === inst.id ? "" : inst.id;
+        renderInstances();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn sm danger";
+      delBtn.textContent = "删除";
+      delBtn.disabled = busy;
+      delBtn.addEventListener("click", () => void deleteInstance(inst));
+
+      moreRow.append(resLabel, applyResBtn, copyBtn, logsBtn, editBtn, delBtn);
+    } else {
+      const exitBtn = document.createElement("button");
+      exitBtn.type = "button";
+      exitBtn.className = "btn sm";
+      exitBtn.textContent = "出口 IP 预检";
+      exitBtn.disabled = busy;
+      exitBtn.addEventListener("click", () => void probeInstanceExitIp(inst.id, inst.name));
+
+      const logsBtn = document.createElement("button");
+      logsBtn.type = "button";
+      logsBtn.className = "btn sm";
+      logsBtn.textContent = "查看日志";
+      logsBtn.disabled = busy;
+      logsBtn.addEventListener("click", () => void showInstanceLogs(inst.id, inst.name));
+
+      const idSpan = document.createElement("span");
+      idSpan.className = "meta-inline";
+      idSpan.textContent = `ID: ${inst.id}`;
+
+      moreRow.append(exitBtn, logsBtn, idSpan);
     }
 
-    const exitLine = document.createElement("div");
-    exitLine.className = "exit-line";
-    applyExitLine(exitLine, exitIpCache.get(inst.id));
-    card.appendChild(exitLine);
+    moreBody.appendChild(moreRow);
+    more.append(summary, moreBody);
+    card.appendChild(more);
 
     if (editingId === inst.id) {
       const box = document.createElement("div");
@@ -568,36 +667,22 @@ function renderInstances() {
       const fName = document.createElement("label");
       fName.className = "field";
       const fNameLbl = document.createElement("span");
-      fNameLbl.textContent = "实例名称 *";
+      fNameLbl.textContent = "桌面名称 *";
       const fNameInput = document.createElement("input");
       fNameInput.type = "text";
       fNameInput.value = inst.name;
       fNameInput.maxLength = 64;
       fName.append(fNameLbl, fNameInput);
 
-      const fRes = document.createElement("label");
-      fRes.className = "field";
-      const fResLbl = document.createElement("span");
-      fResLbl.textContent = "分辨率";
-      const fResSelect = document.createElement("select");
-      for (const r of RESOLUTION_PRESETS) {
-        const opt = document.createElement("option");
-        opt.value = r;
-        opt.textContent = r;
-        fResSelect.appendChild(opt);
-      }
-      ensureResolutionOption(fResSelect, inst.resolution || "1440x900");
-      fRes.append(fResLbl, fResSelect);
-
       const fMode = document.createElement("label");
-      fMode.className = "field field-wide";
+      fMode.className = "field";
       const fModeLbl = document.createElement("span");
-      fModeLbl.textContent = "网络隔离模式（修改后下次启动生效）";
+      fModeLbl.textContent = "网络方式（下次启动生效）";
       const fModeSelect = document.createElement("select");
       for (const [val, label] of [
-        ["shared", "共享当前网络（shared）"],
-        ["env_proxy", "应用级代理环境变量（env_proxy）"],
-        ["netns_proxy", "独立 netns 强隔离 + 专属代理进程（netns_proxy · 防泄露）"],
+        ["shared", "共享当前网络"],
+        ["netns_proxy", "独立代理（防泄露强隔离 · 推荐）"],
+        ["env_proxy", "应用级环境变量代理"],
       ]) {
         const opt = document.createElement("option");
         opt.value = val;
@@ -620,38 +705,52 @@ function renderInstances() {
       const fTestBtn = document.createElement("button");
       fTestBtn.type = "button";
       fTestBtn.className = "btn sm";
-      fTestBtn.textContent = "测试连通与出口";
+      fTestBtn.textContent = "测速并查出口";
       const fProxyHint = document.createElement("div");
       fProxyHint.className = "hint";
       fTestBtn.addEventListener("click", () => void testProxyUrl(fProxyInput.value, fProxyHint));
       fProxyRow.append(fProxyInput, fTestBtn);
       fProxyWrap.append(fProxyLbl, fProxyRow, fProxyHint);
 
+      const fRes = document.createElement("label");
+      fRes.className = "field";
+      const fResLbl = document.createElement("span");
+      fResLbl.textContent = "分辨率";
+      const fResSelect = document.createElement("select");
+      for (const r of RESOLUTION_PRESETS) {
+        const opt = document.createElement("option");
+        opt.value = r;
+        opt.textContent = r;
+        fResSelect.appendChild(opt);
+      }
+      ensureResolutionOption(fResSelect, inst.resolution || "1440x900");
+      fRes.append(fResLbl, fResSelect);
+
       const fTz = document.createElement("label");
       fTz.className = "field";
       const fTzLbl = document.createElement("span");
-      fTzLbl.textContent = "可选时区（TZ）";
+      fTzLbl.textContent = "时区（TZ）";
       const fTzInput = document.createElement("input");
       fTzInput.type = "text";
       fTzInput.value = inst.timezone || "";
       fTzInput.maxLength = 64;
-      fTzInput.placeholder = "留空继承默认，如 Asia/Tokyo";
+      fTzInput.placeholder = "留空默认，如 Asia/Tokyo";
       fTz.append(fTzLbl, fTzInput);
 
       const fLocale = document.createElement("label");
-      fLocale.className = "field";
+      fLocale.className = "field field-wide";
       const fLocaleLbl = document.createElement("span");
-      fLocaleLbl.textContent = "可选语言（LANG）";
+      fLocaleLbl.textContent = "语言（LANG）";
       const fLocaleInput = document.createElement("input");
       fLocaleInput.type = "text";
       fLocaleInput.value = inst.locale || "";
       fLocaleInput.maxLength = 32;
-      fLocaleInput.placeholder = "留空继承默认，如 en_US.UTF-8";
+      fLocaleInput.placeholder = "留空默认，如 en_US.UTF-8";
       fLocale.append(fLocaleLbl, fLocaleInput);
 
-      syncProxyFieldState(fModeSelect, fProxyInput, fTestBtn, fProxyLbl);
+      syncProxyFieldState(fModeSelect, fProxyWrap, fProxyInput, fTestBtn, fProxyLbl);
       fModeSelect.addEventListener("change", () => {
-        syncProxyFieldState(fModeSelect, fProxyInput, fTestBtn, fProxyLbl);
+        syncProxyFieldState(fModeSelect, fProxyWrap, fProxyInput, fTestBtn, fProxyLbl);
       });
 
       const fActions = document.createElement("div");
@@ -668,12 +767,12 @@ function renderInstances() {
         const nextMode = fModeSelect.value;
         const nextProxy = nextMode === "shared" ? "" : fProxyInput.value.trim();
         if (!nextName) {
-          setError("实例名称不能为空");
+          setError("桌面名称不能为空");
           fNameInput.focus();
           return;
         }
         if (nextMode === "netns_proxy" && !nextProxy) {
-          setError("netns 强隔离模式必须填写上游代理地址");
+          setError("强隔离代理模式必须填写代理地址");
           fProxyInput.focus();
           return;
         }
@@ -688,7 +787,7 @@ function renderInstances() {
             locale: fLocaleInput.value.trim(),
           });
           editingId = "";
-          await notify("实例配置已更新");
+          await notify("桌面配置已更新");
           await refreshOverview();
         });
       };
@@ -696,7 +795,7 @@ function renderInstances() {
       saveBtn.addEventListener("click", () => void submitEdit());
       bindEnterKey([fNameInput, fProxyInput, fTzInput, fLocaleInput], submitEdit);
 
-      box.append(fName, fRes, fMode, fProxyWrap, fTz, fLocale, fActions);
+      box.append(fName, fMode, fProxyWrap, fRes, fTz, fLocale, fActions);
       card.appendChild(box);
     }
 
@@ -755,7 +854,7 @@ function renderManagedApps() {
   if (appimages.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "当前所选实例暂无受管 AppImage 应用";
+    empty.textContent = "当前桌面暂无受管 AppImage 应用";
     elManagedAppimageList.appendChild(empty);
     return;
   }
@@ -782,7 +881,7 @@ function renderManagedApps() {
     btn.addEventListener("click", async () => {
       const ok = await confirmDialog({
         title: `卸载 AppImage「${app.slug}」`,
-        message: `将从实例 ${targetId} 移除该 AppImage 及桌面入口，确认继续？`,
+        message: `将从桌面 ${targetId} 移除该 AppImage 及快捷入口，确认继续？`,
         confirmLabel: "卸载",
         danger: true,
       });
@@ -806,6 +905,11 @@ function renderAppsList() {
   elAppsCount.textContent = String(filtered.length);
   elAppsList.innerHTML = "";
 
+  const targetId = elAppsTarget.value || "default";
+  const all = overview ? [overview.default, ...(overview.instances || [])] : [];
+  const targetState = all.find((x) => x.id === targetId);
+  elAppsAutoWakeHint.hidden = Boolean(targetState?.running);
+
   if (filtered.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
@@ -813,11 +917,6 @@ function renderAppsList() {
     elAppsList.appendChild(empty);
     return;
   }
-
-  const targetId = elAppsTarget.value || "default";
-  const all = overview ? [overview.default, ...(overview.instances || [])] : [];
-  const targetState = all.find((x) => x.id === targetId);
-  const canLaunch = Boolean(targetState?.running) && !busy;
 
   const frag = document.createDocumentFragment();
   for (const app of filtered) {
@@ -838,7 +937,7 @@ function renderAppsList() {
     launchBtn.type = "button";
     launchBtn.className = "btn sm";
     launchBtn.textContent = "启动";
-    launchBtn.disabled = !canLaunch;
+    launchBtn.disabled = busy;
     launchBtn.addEventListener("click", () => void launchApp(targetId, app));
 
     card.append(info, launchBtn);
@@ -858,7 +957,7 @@ function renderAll() {
     warnings.push(`缺少桌面运行依赖：${(deps.missing || []).join(", ")}`);
   }
   if (deps && !deps.netns_ready) {
-    warnings.push(`缺少 netns 强隔离组件：${(deps.netns_missing || []).join(", ")}`);
+    warnings.push(`缺少强隔离网络组件：${(deps.netns_missing || []).join(", ")}`);
   }
   if (warnings.length > 0) {
     elDep.hidden = false;
@@ -867,7 +966,7 @@ function renderAll() {
     elDep.hidden = true;
     elDepText.textContent = "";
   }
-  syncProxyFieldState(elNewNetMode, elNewProxy, btnNewProxyTest, elNewProxyLabel);
+  syncProxyFieldState(elNewNetMode, elNewProxyWrap, elNewProxy, btnNewProxyTest, elNewProxyLabel);
   renderDefaultCard();
   renderInstances();
   populateInstanceSelectors();
@@ -1012,43 +1111,47 @@ async function submitUninstallJob(payload) {
   });
 }
 
-async function toggleInstance(inst) {
-  if (inst.running) {
-    const confirmRes = await confirmDialog({
-      title: `停止「${inst.name}」`,
-      message: "停止后该桌面内尚未保存的窗口会话将会关闭，独立代理与隔离命名空间也会同步停止，确认继续？",
-      confirmLabel: "停止",
-      danger: true,
+async function startAndOpenInstance(inst) {
+  await runAction(async () => {
+    const started = await callTool("desktop_start", {
+      instance_id: inst.id,
+      resolution: inst.resolution,
     });
-    if (!confirmRes?.confirmed) return;
-    await runAction(async () => {
-      await callTool("desktop_stop", { instance_id: inst.id });
-      await notify(`已停止 ${inst.name}`);
-      await refreshOverview();
-    });
-  } else {
-    await runAction(async () => {
-      await callTool("desktop_start", {
-        instance_id: inst.id,
-        resolution: inst.resolution,
-      });
-      await notify(`已启动 ${inst.name}，可点击「打开桌面」进入画面`);
-      await refreshOverview();
-    });
-  }
+    await refreshOverview();
+    if (started?.url) {
+      await openDesktopUrl(started.url);
+    } else {
+      await notify(`已启动 ${inst.name}`);
+    }
+  });
+}
+
+async function stopInstance(inst) {
+  const confirmRes = await confirmDialog({
+    title: `停止「${inst.name}」`,
+    message: "停止后该桌面内尚未保存的窗口会话将会关闭，独立代理与隔离网络也会同步停止，确认继续？",
+    confirmLabel: "停止",
+    danger: true,
+  });
+  if (!confirmRes?.confirmed) return;
+  await runAction(async () => {
+    await callTool("desktop_stop", { instance_id: inst.id });
+    await notify(`已停止 ${inst.name}`);
+    await refreshOverview();
+  });
 }
 
 async function deleteInstance(inst) {
   const confirmRes = await confirmDialog({
-    title: `删除实例「${inst.name}」`,
-    message: "将停止该实例及独立网络命名空间并从列表移除（独立 HOME 目录默认保留）。确认删除？",
+    title: `删除独立桌面「${inst.name}」`,
+    message: "将停止该桌面及独立代理并从列表移除（独立 HOME 数据默认保留）。确认删除？",
     confirmLabel: "删除",
     danger: true,
   });
   if (!confirmRes?.confirmed) return;
   const purgeRes = await confirmDialog({
-    title: `是否同时清理「${inst.name}」数据目录？`,
-    message: "选择「清理数据」将同时删除该实例的独立 HOME 配置与浏览器缓存；取消则仅删除实例记录并保留数据目录。",
+    title: `是否同时清理「${inst.name}」的数据目录？`,
+    message: "选择「同时清理数据」将删除该桌面的独立配置与浏览器缓存；取消则仅移除列表项并保留数据。",
     confirmLabel: "同时清理数据",
     danger: true,
   });
@@ -1057,15 +1160,28 @@ async function deleteInstance(inst) {
     await callTool("instance_delete", { instance_id: inst.id, remove_profile: removeProfile });
     if (editingId === inst.id) editingId = "";
     exitIpCache.delete(inst.id);
-    await notify(removeProfile ? `已删除实例 ${inst.name} 并清理数据` : `已删除实例 ${inst.name}`);
+    await notify(removeProfile ? `已删除 ${inst.name} 并清理数据` : `已删除 ${inst.name}`);
     await refreshOverview();
   });
 }
 
 async function launchApp(instanceId, app) {
   await runAction(async () => {
-    await callTool("apps_launch", { instance_id: instanceId, desktop_id: app.id });
-    await notify(`已在桌面启动 ${app.name}`);
+    const res = await callTool("desktop_app", {
+      action: "launch",
+      target: instanceId,
+      app: app.id,
+      auto_start: true,
+    });
+    if (res?.auto_started) {
+      await refreshOverview();
+      await notify(`已自动唤醒桌面并启动 ${app.name}`);
+      if (res.desktop_url) {
+        await openDesktopUrl(res.desktop_url);
+      }
+    } else {
+      await notify(`已在桌面启动 ${app.name}`);
+    }
   });
 }
 
@@ -1086,7 +1202,7 @@ elRefresh.addEventListener("click", () => void refreshAll(true));
 
 btnInstallDeps.addEventListener("click", async () => {
   const ok = await confirmDialog({
-    title: "一键安装缺失依赖",
+    title: "一键补齐缺失依赖",
     message: "将通过后台 APT 任务安装缺失的 XFCE4、TigerVNC、websockify、noVNC 与网络隔离依赖，确认继续？",
     confirmLabel: "开始安装",
     danger: false,
@@ -1099,48 +1215,53 @@ btnInstallDeps.addEventListener("click", async () => {
   });
 });
 
-btnDefaultToggle.addEventListener("click", async () => {
+btnDefaultPrimary.addEventListener("click", async () => {
   if (!overview) return;
   const d = overview.default;
-  if (d.running) {
-    const confirmRes = await confirmDialog({
-      title: "停止默认 XFCE4 桌面",
-      message: "停止后当前桌面窗口将关闭，确认停止？",
-      confirmLabel: "停止",
-      danger: true,
-    });
-    if (!confirmRes?.confirmed) return;
-    await runAction(async () => {
-      await callTool("desktop_stop", { instance_id: "default" });
-      await notify("默认 XFCE4 桌面已停止");
-      await refreshOverview();
-    });
-  } else {
-    await runAction(async () => {
-      await callTool("desktop_start", {
-        instance_id: "default",
-        resolution: elDefaultRes.value,
-      });
-      await notify("默认 XFCE4 桌面已启动，可点击「打开桌面」进入画面");
-      await refreshOverview();
-    });
+  if (d.running && d.url) {
+    await openDesktopUrl(d.url);
+    return;
   }
+  await runAction(async () => {
+    const started = await callTool("desktop_start", {
+      instance_id: "default",
+      resolution: elDefaultRes.value,
+    });
+    await refreshOverview();
+    if (started?.url) {
+      await openDesktopUrl(started.url);
+    } else {
+      await notify("默认桌面已启动");
+    }
+  });
 });
 
-btnDefaultOpen.addEventListener("click", () => {
-  if (overview?.default?.url) void openDesktopUrl(overview.default.url);
+btnDefaultStop.addEventListener("click", async () => {
+  if (!overview?.default?.running) return;
+  const confirmRes = await confirmDialog({
+    title: "停止默认桌面",
+    message: "停止后当前桌面窗口将关闭，确认停止？",
+    confirmLabel: "停止",
+    danger: true,
+  });
+  if (!confirmRes?.confirmed) return;
+  await runAction(async () => {
+    await callTool("desktop_stop", { instance_id: "default" });
+    await notify("默认桌面已停止");
+    await refreshOverview();
+  });
 });
 
 btnDefaultCopy.addEventListener("click", () => {
-  if (overview?.default?.url) void copyDesktopUrl(overview.default.url);
+  if (overview?.default?.url) void copyText(overview.default.url, "已复制桌面地址");
 });
 
 btnDefaultExitIp.addEventListener("click", () => {
-  void probeInstanceExitIp("default", "默认 XFCE4 桌面");
+  void probeInstanceExitIp("default", "默认桌面");
 });
 
 btnDefaultLogs.addEventListener("click", () => {
-  void showInstanceLogs("default", "默认 XFCE4 桌面");
+  void showInstanceLogs("default", "默认桌面");
 });
 
 btnDefaultResize.addEventListener("click", async () => {
@@ -1152,6 +1273,12 @@ btnDefaultResize.addEventListener("click", async () => {
   });
 });
 
+btnExportConfig.addEventListener("click", () => {
+  const jsonText = buildExportConfigJson();
+  if (!jsonText) return;
+  void copyText(jsonText, "已复制声明式配置 JSON（密码已自动打码，可供 desktop_apply / cage-xfce apply 使用）");
+});
+
 btnToggleCreate.addEventListener("click", () => {
   elCreatePanel.hidden = !elCreatePanel.hidden;
   if (!elCreatePanel.hidden) {
@@ -1159,13 +1286,13 @@ btnToggleCreate.addEventListener("click", () => {
       ensureResolutionOption(elNewRes, overview.settings.default_resolution);
     }
     elNewProxyHint.textContent = "";
-    syncProxyFieldState(elNewNetMode, elNewProxy, btnNewProxyTest, elNewProxyLabel);
+    syncProxyFieldState(elNewNetMode, elNewProxyWrap, elNewProxy, btnNewProxyTest, elNewProxyLabel);
     elNewName.focus();
   }
 });
 
 elNewNetMode.addEventListener("change", () => {
-  syncProxyFieldState(elNewNetMode, elNewProxy, btnNewProxyTest, elNewProxyLabel);
+  syncProxyFieldState(elNewNetMode, elNewProxyWrap, elNewProxy, btnNewProxyTest, elNewProxyLabel);
 });
 
 btnCancelCreate.addEventListener("click", () => {
@@ -1181,12 +1308,12 @@ async function submitCreateInstance() {
   const mode = elNewNetMode.value;
   const proxy = mode === "shared" ? "" : elNewProxy.value.trim();
   if (!name) {
-    setError("请填写实例名称");
+    setError("请填写桌面名称");
     elNewName.focus();
     return;
   }
   if (mode === "netns_proxy" && !proxy) {
-    setError("netns 强隔离模式必须填写上游代理地址");
+    setError("强隔离代理模式必须填写代理地址");
     elNewProxy.focus();
     return;
   }
@@ -1199,7 +1326,7 @@ async function submitCreateInstance() {
       timezone: elNewTz.value.trim(),
       locale: elNewLocale.value.trim(),
     });
-    await notify(`已创建隔离实例 ${name}`);
+    await notify(`已创建独立桌面 ${name}`);
     await refreshOverview();
   });
   if (ok) {
@@ -1282,7 +1409,7 @@ async function submitAptUninstall() {
   }
   const okConfirm = await confirmDialog({
     title: `卸载 APT 软件包「${pkg}」`,
-    message: `确认卸载 ${pkg}？系统核心、桌面与网络隔离依赖及其级联卸载将被自动拦截。`,
+    message: `确认卸载 ${pkg}？核心桌面与网络隔离依赖及其级联卸载将被自动拦截。`,
     confirmLabel: "卸载",
     danger: true,
   });

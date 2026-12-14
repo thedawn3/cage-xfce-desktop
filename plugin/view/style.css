@@ -37,6 +37,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -48,7 +52,7 @@ html, body {
 }
 
 .page {
-  max-width: 1000px;
+  max-width: 960px;
   margin: 0 auto;
   padding: 18px 20px 36px;
   display: flex;
@@ -60,13 +64,20 @@ html, body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .header-main {
   flex: 1;
   min-width: 240px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .title-row {
@@ -239,9 +250,45 @@ h2 {
   flex-wrap: wrap;
 }
 
-.spacer {
-  flex: 1;
-  min-width: 8px;
+.more-box {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.more-box summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.more-box summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-box summary::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+
+.more-box[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.more-box summary:hover {
+  color: var(--strong);
+}
+
+.more-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .field-inline {
@@ -273,7 +320,8 @@ select:disabled {
 
 input:focus-visible,
 select:focus-visible,
-button:focus-visible {
+button:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
@@ -281,7 +329,7 @@ button:focus-visible {
 .btn {
   appearance: none;
   height: 30px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--chrome);
@@ -336,9 +384,15 @@ button:focus-visible {
   gap: 12px;
 }
 
-.form-grid {
+.form-grid-simple {
   display: grid;
-  grid-template-columns: 1fr 150px;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: 140px 1fr 1fr;
   gap: 10px;
 }
 
@@ -376,7 +430,6 @@ button:focus-visible {
 .hint {
   font-size: 11.5px;
   color: var(--muted);
-  min-height: 16px;
 }
 
 .hint.ok {
@@ -443,7 +496,7 @@ button:focus-visible {
   border-top: 1px solid var(--line);
   padding-top: 10px;
   display: grid;
-  grid-template-columns: 1fr 140px;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
@@ -604,7 +657,7 @@ button:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px;
-  max-height: 320px;
+  max-height: 300px;
   overflow-y: auto;
 }
 
@@ -648,16 +701,14 @@ button:focus-visible {
   font-size: 12px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .page {
     padding: 14px 12px 28px;
   }
-  .form-grid,
+  .form-grid-simple,
+  .form-grid-3,
   .edit-box {
     grid-template-columns: 1fr;
-  }
-  .spacer {
-    display: none;
   }
   .apps-controls input[type="search"] {
     width: 100%;
