@@ -36,6 +36,7 @@ SERVER_PY = PLUGIN_DIR / "server.py"
 sys.path.insert(0, str(PLUGIN_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR))
 import app_manager
+import cage_xfce_cli
 import netns_proxy
 import package_release
 import server as srv_mod
@@ -112,7 +113,7 @@ class ManifestAndCSPTests(unittest.TestCase):
         self.assertEqual(set(data.keys()) - ALLOWED_TOP_KEYS, set(), "顶层存在未知字段")
         self.assertEqual(data["name"], "xfce-desktop")
         self.assertRegex(data["name"], VALID_ID_RE)
-        self.assertEqual(data["version"], "0.3.2")
+        self.assertEqual(data["version"], "0.4.0")
         self.assertEqual(srv_mod.PLUGIN_VERSION, data["version"])
         changelog = (ROOT_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"## v{data['version']}", changelog)
@@ -183,6 +184,8 @@ class ManifestAndCSPTests(unittest.TestCase):
         self.assertIsNone(re.search(r"""\b(?:src|href|action)\s*=\s*['"]https?://""", html, flags=re.IGNORECASE), "视图 HTML 不允许外链资源")
         self.assertIsNone(re.search(r"<\s*form\b", html, flags=re.IGNORECASE), "视图 HTML 严禁 <form>（sandbox 禁用了 allow-forms）")
         self.assertIsNone(re.search(r"""type\s*=\s*['"]submit['"]""", html, flags=re.IGNORECASE), "视图 HTML 严禁 type=submit")
+        self.assertIn('class="more-box"', html, "v0.4.0 视图应使用渐进披露折叠框 .more-box")
+        self.assertIn('id="btn-export-config"', html, "v0.4.0 视图应提供导出配置 JSON 按钮")
 
         app_js = (PLUGIN_DIR / "view" / "app.js").read_text(encoding="utf-8")
         self.assertIn('"ui/initialize"', app_js, "app.js 必须调用官方宿主协议方法 ui/initialize")
@@ -208,13 +211,27 @@ class ManifestAndCSPTests(unittest.TestCase):
                     return word
             return None
 
-        self.assertEqual(len(srv_mod.TOOLS), 18)
+        self.assertEqual(len(srv_mod.TOOLS), 24)
+        model_tools = [t for t in srv_mod.TOOLS if "model" in (t.get("_meta", {}).get("ui", {}).get("visibility") or [])]
+        app_only_tools = [t for t in srv_mod.TOOLS if t.get("_meta", {}).get("ui", {}).get("visibility") == ["app"]]
+        self.assertEqual(
+            {t["name"] for t in model_tools},
+            {"desktop_status", "desktop_up", "desktop_down", "desktop_app", "desktop_apply", "desktop_diagnose"},
+        )
+        self.assertEqual(len(app_only_tools), 18)
+        for tool in model_tools:
+            self.assertIsInstance(tool.get("annotations"), dict, f"模型工具 {tool['name']} 必须附带 MCP annotations")
+            self.assertTrue(tool["annotations"].get("title"), f"模型工具 {tool['name']} 缺少 annotations.title")
+
         for tool in srv_mod.TOOLS:
+            ann = tool.get("annotations") or {}
             blob = " ".join([
                 tool.get("name", ""),
                 tool.get("title", ""),
                 tool.get("description", ""),
+                ann.get("title", ""),
                 json.dumps(tool.get("inputSchema", {}), ensure_ascii=False),
+                json.dumps(tool.get("outputSchema", {}), ensure_ascii=False),
             ])
             hit = check_text(blob)
             self.assertIsNone(hit, f"MCP tool {tool['name']} 包含保留词 {hit!r}")
@@ -875,10 +892,12 @@ class MCPServerProtocolTests(unittest.TestCase):
 
     def test_mcp_v03_tools_timezone_locale_and_secret_masking(self):
         init = self.rpc("initialize", {"protocolVersion": "2024-11-05"})
-        self.assertEqual(init["result"]["serverInfo"]["version"], "0.3.2")
+        self.assertEqual(init["result"]["serverInfo"]["version"], "0.4.0")
 
-        tools = {t["name"] for t in self.rpc("tools/list")["result"]["tools"]}
+        tools_list = self.rpc("tools/list")["result"]["tools"]
+        tools = {t["name"] for t in tools_list}
         expected_tools = {
+            "desktop_status", "desktop_up", "desktop_down", "desktop_app", "desktop_apply", "desktop_diagnose",
             "desktop_overview", "desktop_start", "desktop_stop", "desktop_resize", "desktop_logs",
             "instance_create", "instance_update", "instance_delete",
             "proxy_test", "instance_exit_ip", "deps_install",
@@ -888,7 +907,12 @@ class MCPServerProtocolTests(unittest.TestCase):
         self.assertEqual(tools, expected_tools)
 
         ov = self.rpc("tools/call", {"name": "desktop_overview", "arguments": {}})["result"]["structuredContent"]
-        self.assertEqual(ov["version"], "0.3.2")
+        self.assertEqual(ov["version"], "0.4.0")
+
+        st = self.rpc("tools/call", {"name": "desktop_status", "arguments": {}})["result"]["structuredContent"]
+        self.assertEqual(st["version"], "0.4.0")
+        self.assertIn("dependencies_ready", st)
+        self.assertIn("hints", st)
 
         bad_netns = self.rpc("tools/call", {
             "name": "instance_create",
@@ -1014,15 +1038,15 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(r1["entry"]["content_digest"], r2["entry"]["content_digest"])
 
             sums = Path(r1["sha256sums_path"]).read_text(encoding="utf-8")
-            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.3.2.tar.gz\n")
+            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.4.0.tar.gz\n")
             entry = json.loads(Path(r1["market_entry_path"]).read_text(encoding="utf-8"))
             self.assertEqual(entry["name"], "xfce-desktop")
-            self.assertEqual(entry["version"], "0.3.2")
+            self.assertEqual(entry["version"], "0.4.0")
             self.assertEqual(entry["runtime"], "python3")
             self.assertEqual(entry["author"], {"name": "thedawn3"})
             self.assertIn("zh-CN", entry["i18n"])
             self.assertEqual(entry["source"]["license"], "MIT")
-            self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.2/xfce-desktop-0.3.2.tar.gz"))
+            self.assertTrue(entry["archive"].endswith("/releases/download/v0.4.0/xfce-desktop-0.4.0.tar.gz"))
 
     def test_github_workflows_present_and_clean(self):
         wf_dir = ROOT_DIR / ".github" / "workflows"
@@ -1033,6 +1057,233 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertNotIn("/Users/", content)
             self.assertNotIn("rm -rf", content)
             self.assertIn("scripts/package_release.py", content)
+
+class HighLevelToolsAndHostCLITests(unittest.TestCase):
+    def test_v04_high_level_tools_name_resolution_and_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            env_patch = {
+                "XFCE_PLUGIN_DATA_DIR": str(tmp_p / "data"),
+                "XFCE_PLUGIN_RUNTIME_DIR": str(tmp_p / "run"),
+                "XFCE_PLUGIN_CTRL_DIR": str(tmp_p / "ctrl"),
+                "XFCE_DEFAULT_RESOLUTION": "1440x900",
+                "XFCE_DEFAULT_PROXY": "",
+            }
+            running_ids: set[str] = set()
+
+            def fake_inspect(instance_id, name, port, proxy_url, resolution, network_mode, timezone="", locale=""):
+                is_run = instance_id in running_ids
+                return {
+                    "id": instance_id,
+                    "name": name,
+                    "is_default": instance_id == "default",
+                    "running": is_run,
+                    "degraded": False,
+                    "vnc_active": is_run,
+                    "web_active": is_run,
+                    "egress_active": is_run and network_mode == "netns_proxy",
+                    "relay_active": is_run and network_mode == "netns_proxy",
+                    "netns_active": is_run and network_mode == "netns_proxy",
+                    "keyring_ready": is_run,
+                    "network_mode": network_mode,
+                    "display": ":10" if is_run else "",
+                    "port": port,
+                    "proxy_url": netns_proxy.mask_proxy_url(proxy_url),
+                    "proxy_configured": bool(proxy_url),
+                    "resolution": resolution,
+                    "timezone": timezone,
+                    "locale": locale,
+                    "url": f"http://127.0.0.1:{port}/viewer.html#password=mock" if is_run else "",
+                    "home": str(srv_mod.instance_home_dir(instance_id)),
+                }
+
+            def fake_start(args):
+                inst_id = srv_mod.resolve_target_instance(args.get("instance_id", "default"))
+                running_ids.add(inst_id)
+                return srv_mod._inspect_target_state(inst_id)
+
+            def fake_stop(args):
+                inst_id = srv_mod.resolve_target_instance(args.get("instance_id", "default"), allow_unregistered_id=True)
+                running_ids.discard(inst_id)
+                return {"id": inst_id, "stopped": True}
+
+            def fake_launch(args):
+                inst_id = srv_mod.resolve_target_instance(args.get("instance_id", "default"))
+                return {"instance_id": inst_id, "desktop_id": args["desktop_id"], "name": "Firefox", "launched": True}
+
+            fake_entries = {
+                "firefox-esr.desktop": {"id": "firefox-esr.desktop", "name": "Firefox ESR", "comment": "Web Browser", "exec": "firefox-esr", "terminal": False},
+                "xfce4-terminal.desktop": {"id": "xfce4-terminal.desktop", "name": "Terminal Emulator", "comment": "CLI", "exec": "xfce4-terminal", "terminal": False},
+            }
+
+            with mock.patch.dict(os.environ, env_patch), \
+                 mock.patch.object(srv_mod, "inspect_desktop_state", side_effect=fake_inspect), \
+                 mock.patch.object(srv_mod, "tool_desktop_start", side_effect=fake_start), \
+                 mock.patch.object(srv_mod, "tool_desktop_stop", side_effect=fake_stop), \
+                 mock.patch.object(srv_mod, "stop_units", side_effect=lambda iid: running_ids.discard(iid)), \
+                 mock.patch.object(srv_mod, "collect_desktop_entries", return_value=fake_entries), \
+                 mock.patch.object(srv_mod, "tool_apps_launch", side_effect=fake_launch), \
+                 mock.patch.object(netns_proxy, "test_proxy_connectivity", return_value={"ok": True, "message": "ok", "proxy": "socks5h://u:***@127.0.0.1:1080", "latency_ms": 5}):
+
+                # 1. desktop_up 按名称自动创建并启动（带代理默认 netns_proxy）
+                up1 = srv_mod.tool_desktop_up({
+                    "target": "东京浏览器",
+                    "proxy_url": "socks5h://u:pw123@127.0.0.1:1080",
+                    "timezone": "Asia/Tokyo",
+                })
+                self.assertEqual(up1["action"], "created_and_started")
+                self.assertEqual(up1["instance"]["network_mode"], "netns_proxy")
+                self.assertTrue(up1["instance"]["running"])
+                self.assertNotIn("pw123", json.dumps(up1))
+
+                # 2. 再次调用幂等（不重启）
+                up2 = srv_mod.tool_desktop_up({"target": "东京浏览器"})
+                self.assertEqual(up2["action"], "already_running")
+
+                # 3. 变更时区自动更新并重启
+                up3 = srv_mod.tool_desktop_up({"target": "东京浏览器", "timezone": "America/New_York"})
+                self.assertEqual(up3["action"], "updated_and_restarted")
+                self.assertEqual(up3["instance"]["timezone"], "America/New_York")
+
+                # 4. desktop_app 模糊匹配应用名 + 桌面已停止时自动唤醒
+                srv_mod.tool_desktop_down({"target": "东京浏览器"})
+                self.assertNotIn(up1["instance"]["id"], running_ids)
+                launched = srv_mod.tool_desktop_app({
+                    "action": "launch",
+                    "target": "东京浏览器",
+                    "app": "firefox",
+                    "auto_start": True,
+                })
+                self.assertTrue(launched["launched"])
+                self.assertTrue(launched["auto_started"])
+                self.assertEqual(launched["desktop_id"], "firefox-esr.desktop")
+
+                # 5. desktop_apply dry_run 预览 + 正式对齐 + 脱敏回放幂等 + prune_extra
+                cfg = {
+                    "default": {"resolution": "1920x1080"},
+                    "instances": [
+                        {
+                            "name": "东京浏览器",
+                            "network_mode": "netns_proxy",
+                            "proxy_url": "socks5h://u:***@127.0.0.1:1080",
+                            "timezone": "America/New_York",
+                            "running": True,
+                        },
+                        {
+                            "name": "共享测试桌",
+                            "network_mode": "shared",
+                            "running": False,
+                        },
+                    ],
+                }
+                dry = srv_mod.tool_desktop_apply({"config": cfg, "dry_run": True})
+                self.assertTrue(dry["dry_run"])
+                self.assertEqual([s["op"] for s in dry["plan"]], ["update_default", "create"])
+
+                applied = srv_mod.tool_desktop_apply({"config": cfg, "dry_run": False})
+                self.assertEqual(applied["errors"], [])
+                # 再次 apply 同一份脱敏配置应零变更
+                idem = srv_mod.tool_desktop_apply({"config": cfg, "dry_run": True})
+                self.assertEqual(idem["plan"], [])
+
+                # 6. desktop_diagnose 体检
+                diag = srv_mod.tool_desktop_diagnose({"target": "东京浏览器", "check_exit_ip": False, "include_logs": False})
+                self.assertEqual(diag["instance_id"], up1["instance"]["id"])
+                self.assertIn("issues", diag)
+                self.assertIn("next_actions", diag)
+
+                # 7. desktop_down 停止/删除/重复删除幂等
+                del_res = srv_mod.tool_desktop_down({"target": "共享测试桌", "delete": True})
+                self.assertTrue(del_res["deleted"])
+                self.assertFalse(del_res["already_absent"])
+                del_again = srv_mod.tool_desktop_down({"target": "共享测试桌", "delete": True})
+                self.assertTrue(del_again["already_absent"])
+                with self.assertRaises(ValueError):
+                    srv_mod.tool_desktop_down({"target": "default", "delete": True})
+
+    def test_host_cli_mcp_bridge_init_agents_and_skill_clean(self):
+        # 1. Skill 与接入文档存在且零个人指纹
+        for rel in ("skills/cage-xfce-desktop/SKILL.md", "docs/agent-integration.md", "scripts/cage_xfce_cli.py"):
+            p = ROOT_DIR / rel
+            self.assertTrue(p.is_file(), f"缺少文件: {p}")
+            text = p.read_text(encoding="utf-8")
+            self.assertNotIn("/Users/", text, f"发现本机绝对路径指纹: {rel}")
+            self.assertNotIn("rm -rf", text, f"发现禁止递归删除命令: {rel}")
+
+        # 2. 代理密码脱敏辅助
+        self.assertEqual(
+            cage_xfce_cli.redact_secrets("fail socks5h://alice:supersecret@127.0.0.1:1080 err"),
+            "fail socks5h://alice:***@127.0.0.1:1080 err",
+        )
+
+        # 3. init-agents --json 与全局前置 --json 均输出完整三家 Agent 配置
+        for cli_args in (["init-agents", "--json"], ["--json", "init-agents"]):
+            out = subprocess.check_output(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "cage_xfce_cli.py"), *cli_args],
+                text=True,
+            )
+            snippets = json.loads(out)
+            self.assertIn("claude_code", snippets)
+            self.assertIn("codex", snippets)
+            self.assertIn("antigravity", snippets)
+
+        # 4. 宿主机 MCP 桥接测试（通过 CAGE_XFCE_LOCAL_SERVER 指向本地 server.py）
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            env = os.environ.copy()
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            env["CAGE_XFCE_LOCAL_SERVER"] = str(SERVER_PY)
+            env["XFCE_PLUGIN_DATA_DIR"] = str(tmp_p / "data")
+            env["XFCE_PLUGIN_RUNTIME_DIR"] = str(tmp_p / "run")
+            env["XFCE_PLUGIN_CTRL_DIR"] = str(tmp_p / "ctrl")
+            proc = subprocess.Popen(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "cage_xfce_cli.py"), "mcp"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+            )
+            try:
+                assert proc.stdin and proc.stdout
+                def send(req_id, method, params=None):
+                    msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+                    if params is not None:
+                        msg["params"] = params
+                    proc.stdin.write(json.dumps(msg) + "\n")
+                    proc.stdin.flush()
+                    return json.loads(proc.stdout.readline())
+
+                init_r = send(1, "initialize", {"protocolVersion": "2024-11-05"})
+                self.assertEqual(init_r["result"]["serverInfo"]["name"], "cage-xfce")
+                self.assertEqual(init_r["result"]["serverInfo"]["version"], "0.4.0")
+
+                tools_r = send(2, "tools/list")["result"]["tools"]
+                self.assertEqual(len(tools_r), 8)
+                self.assertEqual(
+                    {t["name"] for t in tools_r},
+                    {
+                        "desktop_status", "desktop_up", "desktop_down",
+                        "desktop_app", "desktop_apply", "desktop_diagnose",
+                        "host_plugin_status", "host_plugin_configure",
+                    },
+                )
+
+                host_st = send(3, "tools/call", {"name": "host_plugin_status", "arguments": {}})["result"]
+                self.assertFalse(host_st.get("isError", False))
+                self.assertTrue(host_st["structuredContent"]["guest_reachable"])
+
+                guest_st = send(4, "tools/call", {"name": "desktop_status", "arguments": {}})["result"]
+                self.assertFalse(guest_st.get("isError", False))
+                self.assertEqual(guest_st["structuredContent"]["version"], "0.4.0")
+            finally:
+                if proc.stdin:
+                    proc.stdin.close()
+                proc.wait(timeout=5)
+                if proc.stdout:
+                    proc.stdout.close()
+                if proc.stderr:
+                    proc.stderr.close()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

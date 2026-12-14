@@ -1,4 +1,4 @@
-# `cage-xfce-desktop` — Claude Cage 零改源码 XFCE4 Linux 桌面插件（v0.3.2）
+# `cage-xfce-desktop` — Claude Cage 零改源码 XFCE4 Linux 桌面插件（v0.4.0）
 
 [![CI](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml)
 
@@ -20,6 +20,10 @@
 4. **后台异步应用与依赖管理（`apt` / `.deb` / `.AppImage`）**
    - 基于 `systemd-run` + `flock` 执行后台异步安装/卸载，切页自动恢复进度，规避 60 秒单次工具调用超时。
    - 支持缺失依赖一键安装（`deps_install`）、推荐 Debian 应用一键安装、实例级 `.AppImage` 管理（默认 `APPIMAGE_EXTRACT_AND_RUN=1`，可选 `--no-sandbox`），并通过 `apt-get -s remove` 模拟校验拦截针对核心桌面/网络包的直接或级联卸载。
+   - 内置 **GNOME Keyring 自动解锁**（`0600` 口令 + `0600` FIFO 投递 + `InaccessiblePaths` 隐藏控制面密钥），避免浏览器弹窗。
+5. **渐进披露控制台 + 跨 Agent（Claude / Claude Code / Codex / Antigravity）无缝调用**
+   - 侧边栏精简为「启动并打开」主操作、双字段新建独立桌面、折叠高级选项、自动唤醒应用启动器与一键导出脱敏配置 JSON。
+   - 向模型仅暴露 **6 个高层幂等 MCP 工具**（`desktop_status`、`desktop_up`、`desktop_down`、`desktop_app`、`desktop_apply`、`desktop_diagnose`），将 18 个细粒度工具收拢为侧边栏内部专用；配套宿主机 `cage-xfce` CLI / MCP 桥接与跨 Agent Skill，详见 [跨 Agent 接入指南](./docs/agent-integration.md)。
 
 ## 环境前置依赖
 
@@ -37,7 +41,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B tests/test_server.py
 # 2. 安装或升级至 ~/.claude-cage/plugins/xfce-desktop（自动先跑单测并校验零 symlink）
 bash install.sh
 
-# 3. 构建 Cage 插件市场确定性发布包（产出 dist/xfce-desktop-0.3.2.tar.gz、SHA256SUMS、market-entry.json）
+# 2b. 同时安装宿主机 cage-xfce CLI/MCP 与跨 Agent Skill（Claude Code / Codex / Antigravity）
+bash install.sh --with-agent-tools
+
+# 3. 构建 Cage 插件市场确定性发布包（产出 dist/xfce-desktop-0.4.0.tar.gz、SHA256SUMS、market-entry.json）
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/package_release.py
 
 # 4. 无损卸载（移入 ~/.claude-cage/plugins-removed/）
@@ -57,5 +64,6 @@ bash install.sh --uninstall
 ## 架构文档与协议
 
 - 详细端口段、目录拓扑、`systemd` unit 命名规范与安全红线见 [AGENTS.md](./AGENTS.md)。
+- 跨 Agent（Claude Code / Codex / Antigravity）接入与 CLI/MCP 速查见 [docs/agent-integration.md](./docs/agent-integration.md)。
 - 版本变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 - 本项目基于 [MIT License](./LICENSE) 开源，作为独立外部插件与上游 [Lee-xeo/Claude-Cage](https://github.com/Lee-xeo/Claude-Cage) 插件接口协作，不包含其私有源码。

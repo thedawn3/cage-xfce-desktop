@@ -1,5 +1,15 @@
 # 更新日志
 
+## v0.4.0 (2026-12-14)
+
+### 易用性重构与跨 Agent 集成
+- **面向模型的高层幂等 MCP 工具层**：在 `plugin/server.py` 新增 6 个面向模型与侧边栏双可见的高层幂等工具（`desktop_status`、`desktop_up`、`desktop_down`、`desktop_app`、`desktop_apply`、`desktop_diagnose`），均附带 MCP `annotations`（`readOnlyHint` / `idempotentHint` / `destructiveHint`）并支持按实例名称或 ID 定位；原有 18 个细粒度控制台工具通过 `"_meta": {"ui": {"visibility": ["app"]}}` 收拢为侧边栏专用，保持 100% 向后兼容的同时大幅降低模型上下文噪声。
+- **宿主机统一 CLI + MCP 桥接与跨 Agent Skill**：
+  - 新增 `scripts/cage_xfce_cli.py`（安装为 `~/.local/bin/cage-xfce`），自动发现本机运行中的 Cage Lima SSH 通道，提供标准 MCP stdio 服务（`cage-xfce mcp`，暴露 6 个高层桌面工具 + 2 个宿主机只读/配置工具 `host_plugin_status` / `host_plugin_configure`）与结构化 CLI（`status` / `up` / `down` / `ip` / `diagnose` / `app` / `apply` / `export` / `init-agents`）。
+  - 新增通用 Agent 技能 `skills/cage-xfce-desktop/SKILL.md` 与接入文档 `docs/agent-integration.md`，并升级 `install.sh --with-agent-tools` 一键安装 CLI 与 Skill 并输出 Claude Code / Codex / Antigravity 即插即用配置（不自动修改外部全局配置文件）。
+- **侧边栏控制台渐进披露改版**：默认桌面与独立桌面卡片均突出「启动并打开」/「打开桌面」主操作，高级选项（分辨率 / 时区 / 语言 / 复制 / 日志）收进折叠 `<details>`；新建独立桌面精简为名称与网络方式双核心字段；应用启动器支持在桌面未运行时直接点击自动唤醒并启动应用；新增「导出配置 JSON」一键复制脱敏声明式配置。
+- **GNOME Keyring 自动解锁与安全隔离**：内置 `gnome-keyring-daemon` 密钥环自动解锁（`0600` 口令文件 + `0600` FIFO 投递 + `InaccessiblePaths` 对隔离桌面隐藏口令目录 + 解锁失败无损保留现有 `login.keyring`），消除浏览器启动密钥环弹窗，并在卡片头部展示「密钥环已解锁」状态。
+
 ## v0.3.2 (2026-12-14)
 
 ### 重要修复
