@@ -946,6 +946,61 @@ class MCPServerProtocolTests(unittest.TestCase):
         jobs = self.rpc("tools/call", {"name": "jobs_list", "arguments": {}})["result"]["structuredContent"]
         self.assertEqual(jobs["jobs"], [])
 
+    def test_keyring_secret_and_session_script_and_fifo_feed(self):
+        self.assertIn("gnome-keyring", app_manager.BASE_DEPS_PACKAGES)
+        self.assertIn("libglib2.0-bin", app_manager.BASE_DEPS_PACKAGES)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            old_data = os.environ.get("XFCE_PLUGIN_DATA_DIR")
+            os.environ["XFCE_PLUGIN_DATA_DIR"] = str(tmp_p / "data")
+            try:
+                sec1 = srv_mod.ensure_keyring_secret("demo-inst")
+                sec2 = srv_mod.ensure_keyring_secret("demo-inst")
+                self.assertEqual(sec1, sec2)
+                self.assertEqual(len(sec1), 32)
+                key_file = srv_mod.keyring_secrets_root() / "demo-inst.key"
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+                script_path = tmp_p / "session.sh"
+                srv_mod.write_session_script(
+                    script_path,
+                    tmp_p / "run",
+                    tmp_p / "home",
+                    "1440x900",
+                    "",
+                    "netns_proxy",
+                    is_isolated=True,
+                )
+                body = script_path.read_text(encoding="utf-8")
+                self.assertIn('mkfifo -m 0600 "$XDG_RUNTIME_DIR/unlock"', body)
+                self.assertIn("gnome-keyring-daemon --unlock --components=secrets", body)
+                self.assertIn("keyring-ready", body)
+                self.assertIn("keyring-skipped", body)
+                self.assertNotIn(sec1, body, "session.sh 不得写入密钥环口令明文")
+
+                # 实测 POSIX FIFO 投递与读取闭环
+                fifo = tmp_p / "unlock"
+                os.mkfifo(fifo, 0o600)
+                received: list[str] = []
+
+                import threading
+                def _reader():
+                    with fifo.open("r", encoding="utf-8") as fh:
+                        received.append(fh.read().strip())
+
+                rt = threading.Thread(target=_reader, daemon=True)
+                rt.start()
+                ok = srv_mod._feed_keyring_unlock_fifo(fifo, sec1, vnc_unit=None, timeout=5.0)
+                rt.join(timeout=3.0)
+                self.assertTrue(ok)
+                self.assertEqual(received, [sec1])
+            finally:
+                if old_data is None:
+                    os.environ.pop("XFCE_PLUGIN_DATA_DIR", None)
+                else:
+                    os.environ["XFCE_PLUGIN_DATA_DIR"] = old_data
+
 class ReleasePackagingTests(unittest.TestCase):
     def test_deterministic_market_package(self):
         with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:

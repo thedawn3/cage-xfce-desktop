@@ -5,6 +5,7 @@
 所有诊断日志仅输出到 stderr，严禁污染 stdout。
 """
 
+import errno
 import fcntl
 import json
 import os
@@ -311,6 +312,66 @@ def registry_lock_file() -> Path:
 
 def profiles_root() -> Path:
     return data_root() / "profiles"
+
+def keyring_secrets_root() -> Path:
+    return data_root() / "keyring-secrets"
+
+def ensure_keyring_secret(instance_id: str) -> str:
+    """为指定实例生成并持久化 0600 随机密钥环解锁口令（仅控制面可读，绝不落盘到 session.sh 或 argv）。"""
+    root = keyring_secrets_root()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(root, 0o700)
+    secret_path = root / f"{instance_id}.key"
+    if secret_path.is_file() and not secret_path.is_symlink():
+        existing = secret_path.read_text(encoding="utf-8").strip()
+        if len(existing) >= 16:
+            return existing
+    alphabet = string.ascii_letters + string.digits
+    secret = "".join(secrets.choice(alphabet) for _ in range(32))
+    _atomic_write_text(secret_path, secret + "\n", mode=0o600)
+    return secret
+
+def _feed_keyring_unlock_fifo(
+    fifo_path: Path,
+    secret: str,
+    vnc_unit: str | None = None,
+    timeout: float = 15.0,
+) -> bool:
+    """向 session.sh 创建的 0600 FIFO 投递解锁口令（O_NONBLOCK 轮询等待 reader，避免阻塞与泄露）。"""
+    deadline = time.monotonic() + timeout
+    payload = (secret + "\n").encode("utf-8")
+    while time.monotonic() < deadline:
+        if vnc_unit and not unit_active(vnc_unit):
+            return False
+        try:
+            st = os.lstat(str(fifo_path))
+        except FileNotFoundError:
+            time.sleep(0.05)
+            continue
+        if not stat.S_ISFIFO(st.st_mode):
+            time.sleep(0.05)
+            continue
+        try:
+            fd = os.open(str(fifo_path), os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as exc:
+            if exc.errno in (errno.ENXIO, errno.ENOENT):
+                time.sleep(0.05)
+                continue
+            return False
+        try:
+            view = memoryview(payload)
+            written = 0
+            while written < len(payload):
+                written += os.write(fd, view[written:])
+            return True
+        except OSError:
+            return False
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    return False
 
 def web_root() -> Path:
     return runtime_root() / "web-root"
@@ -701,6 +762,7 @@ def inspect_desktop_state(
         "egress_active": egress_up,
         "relay_active": relay_up,
         "netns_active": netns_up,
+        "keyring_ready": (rdir / "keyring-ready").is_file(),
         "network_mode": network_mode,
         "display": f":{display_num}" if display_num else "",
         "port": port,
@@ -929,6 +991,7 @@ vnc_pid=$!
 
 xfce_pid=""
 cleanup() {{
+  rm -f "$XDG_RUNTIME_DIR/unlock" 2>/dev/null || true
   if [[ -n "$xfce_pid" ]]; then
     kill -TERM "$xfce_pid" 2>/dev/null || true
   fi
@@ -964,11 +1027,51 @@ if command -v xset >/dev/null 2>&1; then
 fi
 
 if command -v dbus-run-session >/dev/null 2>&1; then
-  dbus-run-session -- /bin/bash -c '
+  dbus-run-session -- /bin/bash -ec '
+    set -euo pipefail
+    umask 077
+    cleanup_unlock() {{
+      rm -f "$XDG_RUNTIME_DIR/unlock" 2>/dev/null || true
+    }}
+    trap cleanup_unlock EXIT INT TERM
     printf "%s\\n" "${{DBUS_SESSION_BUS_ADDRESS:-}}" > "$XDG_RUNTIME_DIR/dbus-address"
+    chmod 0600 "$XDG_RUNTIME_DIR/dbus-address" 2>/dev/null || true
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-      dbus-update-activation-environment --systemd DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_CURRENT_DESKTOP DESKTOP_SESSION XDG_SESSION_TYPE 2>/dev/null || true
+      dbus-update-activation-environment DISPLAY XAUTHORITY HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_CURRENT_DESKTOP DESKTOP_SESSION XDG_SESSION_TYPE 2>/dev/null || true
     fi
+    if command -v gnome-keyring-daemon >/dev/null 2>&1; then
+      rm -f "$XDG_RUNTIME_DIR/unlock" "$XDG_RUNTIME_DIR/keyring-ready" "$XDG_RUNTIME_DIR/keyring-skipped"
+      mkfifo -m 0600 "$XDG_RUNTIME_DIR/unlock"
+      unlock_rc=0
+      gnome-keyring-daemon --unlock --components=secrets < "$XDG_RUNTIME_DIR/unlock" >/dev/null 2>&1 || unlock_rc=$?
+      rm -f "$XDG_RUNTIME_DIR/unlock"
+      keyring_ok=0
+      if [[ "$unlock_rc" -eq 0 ]]; then
+        if command -v gdbus >/dev/null 2>&1; then
+          keyring_unlocked() {{
+            gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/aliases/login --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked 2>/dev/null | grep -q false &&
+            gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/aliases/default --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked 2>/dev/null | grep -q false
+          }}
+          for _ in $(seq 1 50); do
+            if keyring_unlocked; then
+              keyring_ok=1
+              break
+            fi
+            sleep 0.1
+          done
+        else
+          keyring_ok=1
+        fi
+      fi
+      if [[ "$keyring_ok" -eq 1 ]]; then
+        touch "$XDG_RUNTIME_DIR/keyring-ready"
+      else
+        # 解锁失败时绝不删除或重置已有 login.keyring，仅记录告警并优雅降级继续启动桌面
+        echo "[xfce-desktop] 密钥环自动解锁未就绪，已有密钥数据未修改。" >&2
+        touch "$XDG_RUNTIME_DIR/keyring-skipped"
+      fi
+    fi
+    trap - EXIT INT TERM
     exec startxfce4
   ' &
 else
@@ -1001,6 +1104,9 @@ def stop_units(instance_id: str) -> None:
         "Xauthority",
         "dbus-address",
         "relay.ready",
+        "unlock",
+        "keyring-ready",
+        "keyring-skipped",
     ):
         target = rdir / fname
         if target.exists() or target.is_symlink():
@@ -1214,6 +1320,9 @@ def _start_desktop_locked(args: dict) -> dict:
             locale=locale,
         )
 
+        has_keyring = bool(shutil.which("gnome-keyring-daemon")) and bool(shutil.which("dbus-run-session"))
+        keyring_secret = ensure_keyring_secret(instance_id) if has_keyring else ""
+
         vnc_cmd = [
             "sudo", "-n", "systemd-run",
             f"--unit={vnc_u}",
@@ -1232,6 +1341,7 @@ def _start_desktop_locked(args: dict) -> dict:
                 f"-{ctrl_root()}",
                 f"-{app_manager.jobs_root(runtime_root())}",
                 f"-{instances_file()}",
+                f"-{keyring_secrets_root()}",
             ])
             vnc_cmd.extend([
                 f"--property=BindsTo={relay_u}",
@@ -1260,6 +1370,16 @@ def _start_desktop_locked(args: dict) -> dict:
             time.sleep(0.2)
         else:
             raise RuntimeError(f"等待 XFCE4 VNC 就绪超时:\n{journal_tail(vnc_u)}")
+
+        if has_keyring and keyring_secret:
+            _feed_keyring_unlock_fifo(rdir / "unlock", keyring_secret, vnc_unit=vnc_u, timeout=15.0)
+            kr_deadline = time.monotonic() + 6.0
+            while time.monotonic() < kr_deadline:
+                if (rdir / "keyring-ready").is_file() or (rdir / "keyring-skipped").is_file():
+                    break
+                if not unit_active(vnc_u):
+                    break
+                time.sleep(0.1)
 
         websockify_bin = shutil.which("websockify") or "/usr/bin/websockify"
         start_web = run_cmd(
@@ -1563,6 +1683,12 @@ def tool_instance_delete(args: dict) -> dict:
         _with_lock(registry_lock_file(), _rm_record)
         if remove_profile:
             safe_remove_profile_dir(profiles_root() / instance_id)
+            kr_key = keyring_secrets_root() / f"{instance_id}.key"
+            if kr_key.exists() or kr_key.is_symlink():
+                try:
+                    kr_key.unlink()
+                except OSError:
+                    pass
         return {"id": instance_id, "deleted": True, "profile_removed": remove_profile}
     return _with_lock(instance_lock_path(instance_id), _do_delete)
 

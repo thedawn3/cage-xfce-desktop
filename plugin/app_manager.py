@@ -68,6 +68,8 @@ BASE_DEPS_PACKAGES = (
     "novnc",
     "iproute2",
     "iptables",
+    "gnome-keyring",
+    "libglib2.0-bin",
     "fonts-noto-cjk",
 )
 
