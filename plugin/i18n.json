@@ -1,14 +1,66 @@
 {
   "zh-CN": {
     "displayName": "XFCE Linux 桌面",
-    "description": "管理当前环境原生 XFCE4 桌面、独立 netns 代理强隔离多实例与出口 IP 核验，以及 apt/.deb/.AppImage 桌面应用，并在内置浏览器中通过 noVNC 打开。"
+    "description": "在内置浏览器中通过 noVNC 管理原生 XFCE4 桌面、独立 netns 代理强隔离多实例、出站出口 IP 核验以及 apt/.deb/.AppImage 桌面应用。"
   },
   "zh-TW": {
     "displayName": "XFCE Linux 桌面",
-    "description": "管理目前環境原生 XFCE4 桌面、獨立 netns 代理強隔離多執行個體與出口 IP 核驗，以及 apt/.deb/.AppImage 桌面應用，並在內建瀏覽器中透過 noVNC 開啟。"
+    "description": "在內建瀏覽器中透過 noVNC 管理原生 XFCE4 桌面、獨立 netns 代理強隔離多實例、出站出口 IP 核驗以及 apt/.deb/.AppImage 桌面應用。"
   },
   "en": {
     "displayName": "XFCE Desktop",
     "description": "Manage native XFCE4 Linux desktops, kernel-isolated netns proxy instances with exit IP checks, and GUI apps (apt/.deb/.AppImage) via noVNC in the built-in browser."
+  },
+  "ru": {
+    "displayName": "Рабочий стол XFCE",
+    "description": "Управление нативными рабочими столами XFCE4 Linux, изолированными экземплярами netns-прокси с проверкой выходного IP и приложениями GUI (apt/.deb/.AppImage) через noVNC во встроенном браузере."
+  },
+  "ar": {
+    "displayName": "سطح مكتب XFCE",
+    "description": "إدارة أسطح مكتب XFCE4 Linux الأصلية ونسخ وكيل netns المعزولة على مستوى النواة مع فحص عنوان IP للخروج وتطبيقات سطح المكتب (apt/.deb/.AppImage) عبر noVNC في المتصفح المدمج."
+  },
+  "fa": {
+    "displayName": "میزکار XFCE",
+    "description": "مدیریت میزکارهای بومی XFCE4 لینوکس، نمونه‌های ایزوله پروکسی netns با بررسی IP خروجی و برنامه‌های گرافیکی (apt/.deb/.AppImage) از طریق noVNC در مرورگر داخلی."
+  },
+  "ko": {
+    "displayName": "XFCE Linux 데스크톱",
+    "description": "내장 브라우저의 noVNC를 통해 네이티브 XFCE4 Linux 데스크톱, 커널 격리 netns 프록시 다중 인스턴스, 출구 IP 확인 및 apt/.deb/.AppImage 앱을 관리합니다."
+  },
+  "es": {
+    "displayName": "Escritorio XFCE",
+    "description": "Administra escritorios Linux XFCE4 nativos, instancias aisladas con proxy netns y verificación de IP de salida, y aplicaciones GUI (apt/.deb/.AppImage) mediante noVNC en el navegador integrado."
+  },
+  "my": {
+    "displayName": "XFCE Linux ဒက်စ်တော့",
+    "description": "တပ်ဆင်ပြီးသား ဘရောက်ဇာရှိ noVNC မှတစ်ဆင့် XFCE4 Linux ဒက်စ်တော့များ၊ netns ပရောက်စီ သီးခြားအင်စတန့်များ၊ ထွက်ပေါက် IP စစ်ဆေးမှုနှင့် apt/.deb/.AppImage အက်ပ်များကို စီမံခန့်ခွဲပါ။"
+  },
+  "be": {
+    "displayName": "Працоўны стол XFCE",
+    "description": "Кіраванне натыўнымі працоўнымі сталамі XFCE4 Linux, ізаляванымі асобнікамі netns-проксі з праверкай выхаднога IP і GUI-праграмамі (apt/.deb/.AppImage) праз noVNC ва ўбудаваным браўзеры."
+  },
+  "ps": {
+    "displayName": "د XFCE ډیسکټاپ",
+    "description": "په داخلي براوزر کې د noVNC له لارې اصلي XFCE4 لینکس ډیسکټاپونه، د netns پراکسي جلا شوې بېلګې د وتلو IP چک سره، او د apt/.deb/.AppImage پروګرامونه اداره کړئ."
+  },
+  "prs": {
+    "displayName": "میزکار XFCE",
+    "description": "مدیریت میزکارهای اصلی XFCE4 لینوکس، نمونه‌های جداشده پروکسی netns با بررسی آی‌پی خروجی و برنامه‌های گرافیکی (apt/.deb/.AppImage) از طریق noVNC در مرورگر داخلی."
+  },
+  "am": {
+    "displayName": "XFCE ዴስክቶፕ",
+    "description": "በተካተተው አሳሽ ውስጥ በ noVNC አማካኝነት ዋና የ XFCE4 ሊኑክስ ዴስክቶፖችን፣ በ netns ፕሮክሲ የተለዩ አካባቢዎችን ከውጫዊ IP ፍተሻ ጋር እና የ apt/.deb/.AppImage መተግበሪያዎችን ያስተዳድሩ።"
+  },
+  "so": {
+    "displayName": "Desktop-ka XFCE",
+    "description": "Ku maamul desktop-yada XFCE4 Linux ee asalka ah, tusaalooyinka netns proxy ee gooni u soocan oo leh hubinta IP-ga bixitaanka, iyo barnaamijyada apt/.deb/.AppImage iyada oo loo marayo noVNC."
+  },
+  "ti": {
+    "displayName": "XFCE ዴስክቶፕ",
+    "description": "ኣብ ውሽጣዊ መርበብ ብ noVNC ኣቢልካ ቀንዲ XFCE4 ሊኑክስ ዴስክቶፓት፣ ብ netns ፕሮክሲ ዝተፈለዩ ኣካላት ምስ መርመራ ወጻኢ IP ከምኡውን ናይ apt/.deb/.AppImage ኣፕሊኬሽናት ኣመሓድር።"
+  },
+  "fr": {
+    "displayName": "Bureau XFCE",
+    "description": "Gérez des bureaux Linux XFCE4 natifs, des instances isolées par proxy netns avec vérification de l'IP de sortie et des applications GUI (apt/.deb/.AppImage) via noVNC dans le navigateur intégré."
   }
 }

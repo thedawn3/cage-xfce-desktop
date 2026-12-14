@@ -208,16 +208,27 @@ def package_release(
     sha_file.write_text(f"{sha256}  {archive_name}\n", encoding="utf-8")
 
     repo_base = repo_url.rstrip("/")
+    i18n_path = plugin_dir / "i18n.json"
+    i18n_data = json.loads(i18n_path.read_text(encoding="utf-8")) if i18n_path.is_file() else {}
     market_entry = {
         "name": plugin_name,
         "displayName": manifest.get("displayName", plugin_name),
         "version": version,
         "description": manifest.get("description", ""),
+        "author": {"name": "thedawn3"},
+        "i18n": i18n_data,
         "kind": manifest.get("kind", "guest"),
         "runtime": "python3",
         "categories": manifest.get("categories", []),
         "permissions": manifest.get("permissions", []),
         "engines": manifest.get("engines", {}),
+        "contributes": manifest.get("contributes", {}),
+        "source": {
+            "project": "thedawn3/cage-xfce-desktop",
+            "version": version,
+            "license": "MIT",
+            "url": repo_base,
+        },
         "homepage": repo_base,
         "archive": f"{repo_base}/releases/download/v{version}/{archive_name}",
         "sha256": sha256,

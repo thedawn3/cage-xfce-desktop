@@ -112,7 +112,7 @@ class ManifestAndCSPTests(unittest.TestCase):
         self.assertEqual(set(data.keys()) - ALLOWED_TOP_KEYS, set(), "顶层存在未知字段")
         self.assertEqual(data["name"], "xfce-desktop")
         self.assertRegex(data["name"], VALID_ID_RE)
-        self.assertEqual(data["version"], "0.3.0")
+        self.assertEqual(data["version"], "0.3.1")
         self.assertEqual(srv_mod.PLUGIN_VERSION, data["version"])
         changelog = (ROOT_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"## v{data['version']}", changelog)
@@ -227,8 +227,18 @@ class ManifestAndCSPTests(unittest.TestCase):
             hit = check_text(text)
             self.assertIsNone(hit, f"plugin.json 包含保留词 {hit!r}: {text}")
 
+        required_locales = (
+            "zh-CN", "zh-TW", "ru", "ar", "fa", "ko", "es", "my",
+            "be", "ps", "prs", "am", "so", "ti", "fr",
+        )
         i18n = json.loads((PLUGIN_DIR / "i18n.json").read_text(encoding="utf-8"))
+        missing_locales = [code for code in required_locales if code not in i18n]
+        self.assertEqual(missing_locales, [], f"i18n.json 缺少官方市场必需语言: {missing_locales}")
         for lang, entry in i18n.items():
+            self.assertTrue(set(entry.keys()).issubset({"displayName", "description"}))
+            self.assertTrue(entry.get("description", "").strip())
+            self.assertLessEqual(len(entry.get("displayName", "")), 80)
+            self.assertLessEqual(len(entry.get("description", "")), 600)
             for field in ("displayName", "description"):
                 hit = check_text(entry.get(field, ""))
                 self.assertIsNone(hit, f"i18n.json[{lang}].{field} 包含保留词 {hit!r}")
@@ -862,7 +872,7 @@ class MCPServerProtocolTests(unittest.TestCase):
 
     def test_mcp_v03_tools_timezone_locale_and_secret_masking(self):
         init = self.rpc("initialize", {"protocolVersion": "2024-11-05"})
-        self.assertEqual(init["result"]["serverInfo"]["version"], "0.3.0")
+        self.assertEqual(init["result"]["serverInfo"]["version"], "0.3.1")
 
         tools = {t["name"] for t in self.rpc("tools/list")["result"]["tools"]}
         expected_tools = {
@@ -875,7 +885,7 @@ class MCPServerProtocolTests(unittest.TestCase):
         self.assertEqual(tools, expected_tools)
 
         ov = self.rpc("tools/call", {"name": "desktop_overview", "arguments": {}})["result"]["structuredContent"]
-        self.assertEqual(ov["version"], "0.3.0")
+        self.assertEqual(ov["version"], "0.3.1")
 
         bad_netns = self.rpc("tools/call", {
             "name": "instance_create",
@@ -946,12 +956,15 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(r1["entry"]["content_digest"], r2["entry"]["content_digest"])
 
             sums = Path(r1["sha256sums_path"]).read_text(encoding="utf-8")
-            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.3.0.tar.gz\n")
+            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.3.1.tar.gz\n")
             entry = json.loads(Path(r1["market_entry_path"]).read_text(encoding="utf-8"))
             self.assertEqual(entry["name"], "xfce-desktop")
-            self.assertEqual(entry["version"], "0.3.0")
+            self.assertEqual(entry["version"], "0.3.1")
             self.assertEqual(entry["runtime"], "python3")
-            self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.0/xfce-desktop-0.3.0.tar.gz"))
+            self.assertEqual(entry["author"], {"name": "thedawn3"})
+            self.assertIn("zh-CN", entry["i18n"])
+            self.assertEqual(entry["source"]["license"], "MIT")
+            self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.1/xfce-desktop-0.3.1.tar.gz"))
 
     def test_github_workflows_present_and_clean(self):
         wf_dir = ROOT_DIR / ".github" / "workflows"

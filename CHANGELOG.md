@@ -1,5 +1,13 @@
 # 更新日志
 
+## v0.3.1 (2026-12-14)
+
+### 修复与发布工程化
+- **修复 Python 3.13 活跃连接阻塞 `egress`/`relay` 优雅退出问题**：在 `run_egress_server` 与 `run_relay_server` 退出阶段主动取消活跃连接任务、调用 `abort_clients()` 并限时等待 `wait_closed()`，同时为 `egress`/`relay`/`web` systemd unit 增加 `TimeoutStopSec=5`，将带活跃慢代理连接时的实例停止/删除耗时从 40s 超时降至 <1s。
+- **补齐官方插件市场 15 国语言 `i18n.json`**：完整覆盖 `zh-CN`、`zh-TW`、`ru`、`ar`、`fa`、`ko`、`es`、`my`、`be`、`ps`、`prs`、`am`、`so`、`ti`、`fr` 及 `en`，通过全量保留词与长度单测门禁。
+- **新增 GitHub Actions CI 与打 Tag 自动发布工作流**：新增 `.github/workflows/ci.yml`（Python 3.10/3.12/3.13 矩阵测试、安装脚本与确定性双打包核验）与 `.github/workflows/release.yml`（推送 `v*.*.*` 自动校验版本并发布 GitHub Release 资产）。
+- **对齐官方插件市场索引与 PR 提交流程**：完善 `scripts/package_release.py` 产出的 `market-entry.json` 字段，并新增 `docs/marketplace-pr-template.md` 提交流程与校验清单。
+
 ## v0.3.0 (2026-12-14)
 
 ### 重要修复与安全加固

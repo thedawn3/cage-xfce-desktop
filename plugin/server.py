@@ -39,7 +39,7 @@ def _load_plugin_version() -> str:
                 return ver
         except (OSError, json.JSONDecodeError):
             pass
-    return "0.3.0"
+    return "0.3.1"
 
 PLUGIN_VERSION = _load_plugin_version()
 SERVER_INFO = {"name": "xfce-desktop", "version": PLUGIN_VERSION}
