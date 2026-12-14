@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test & Package (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run full unit test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -B tests/test_server.py
+
+      - name: Verify install.sh syntax and install/uninstall lifecycle
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          bash -n install.sh
+          cage_home="$(mktemp -d "${RUNNER_TEMP}/cage-home.XXXXXX")"
+          CLAUDE_CAGE_HOME="$cage_home" bash install.sh
+          test -f "$cage_home/plugins/xfce-desktop/plugin.json"
+          test -z "$(find "$cage_home/plugins/xfce-desktop" -type l)"
+          test -z "$(find "$cage_home/plugins/xfce-desktop" -name '__pycache__' -o -name '*.pyc' -o -name '.DS_Store')"
+          CLAUDE_CAGE_HOME="$cage_home" bash install.sh --uninstall
+          test ! -e "$cage_home/plugins/xfce-desktop"
+
+      - name: Verify deterministic marketplace archive packaging
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          dist_a="$(mktemp -d "${RUNNER_TEMP}/dist-a.XXXXXX")"
+          dist_b="$(mktemp -d "${RUNNER_TEMP}/dist-b.XXXXXX")"
+          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          python3 -B scripts/package_release.py --out-dir "$dist_a" --repo-url "$repo_url" --skip-tests
+          python3 -B scripts/package_release.py --out-dir "$dist_b" --repo-url "$repo_url" --skip-tests
+          cmp -s "$dist_a"/xfce-desktop-*.tar.gz "$dist_b"/xfce-desktop-*.tar.gz
+          (cd "$dist_a" && sha256sum -c SHA256SUMS)
+          test -z "$(find plugin -type l -o -name '__pycache__' -o -name '*.pyc' -o -name '.DS_Store')"

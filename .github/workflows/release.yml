@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and publish (e.g. v0.3.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Cage Plugin Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve target tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $tag (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout tag ${{ steps.meta.outputs.tag }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches plugin.json and CHANGELOG.md
+        env:
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          tag_ver = os.environ["TAG_VERSION"]
+          manifest_ver = json.loads(Path("plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+          if tag_ver != manifest_ver:
+              raise SystemExit(f"Tag version ({tag_ver}) does not match plugin/plugin.json ({manifest_ver})")
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          if f"## v{manifest_ver}" not in changelog:
+              raise SystemExit(f"CHANGELOG.md is missing section '## v{manifest_ver}'")
+          print(f"Verified release version: v{manifest_ver}")
+          PY
+
+      - name: Run full tests and build deterministic marketplace package
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B scripts/package_release.py \
+            --out-dir dist \
+            --repo-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Generate release notes from CHANGELOG.md
+        env:
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          ver = os.environ["TAG_VERSION"]
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"(?ms)^## v{re.escape(ver)}\b.*?(?=^## v|\Z)", changelog)
+          section = m.group(0).strip() if m else f"## v{ver}"
+          entry = json.loads(Path("dist/market-entry.json").read_text(encoding="utf-8"))
+          sums = Path("dist/SHA256SUMS").read_text(encoding="utf-8").strip()
+
+          notes = "\n".join([
+              section,
+              "",
+              "### Checksums / 资产校验",
+              f"- Archive: `{entry['name']}-{entry['version']}.tar.gz` ({entry['bytes']} bytes)",
+              f"- SHA-256: `{entry['sha256']}`",
+              f"- Content Digest: `{entry['content_digest']}`",
+              "",
+              "```text",
+              sums,
+              "```",
+              "",
+          ])
+          Path("dist/RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              dist/*.tar.gz \
+              dist/SHA256SUMS \
+              dist/market-entry.json \
+              --clobber
+            gh release edit "$TAG_NAME" \
+              --title "$TAG_NAME" \
+              --notes-file dist/RELEASE_NOTES.md
+          else
+            gh release create "$TAG_NAME" \
+              dist/*.tar.gz \
+              dist/SHA256SUMS \
+              dist/market-entry.json \
+              --title "$TAG_NAME" \
+              --notes-file dist/RELEASE_NOTES.md
+          fi

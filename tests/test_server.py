@@ -855,5 +855,15 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(entry["runtime"], "python3")
             self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.0/xfce-desktop-0.3.0.tar.gz"))
 
+    def test_github_workflows_present_and_clean(self):
+        wf_dir = ROOT_DIR / ".github" / "workflows"
+        for fname in ("ci.yml", "release.yml"):
+            p = wf_dir / fname
+            self.assertTrue(p.is_file(), f"缺少 GitHub Actions 工作流: {p}")
+            content = p.read_text(encoding="utf-8")
+            self.assertNotIn("/Users/", content)
+            self.assertNotIn("rm -rf", content)
+            self.assertIn("scripts/package_release.py", content)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

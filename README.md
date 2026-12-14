@@ -1,5 +1,7 @@
 # `cage-xfce-desktop` — Claude Cage 零改源码 XFCE4 Linux 桌面插件（v0.3.0）
 
+[![CI](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml)
+
 以标准 `guest` 插件形态集成到官方签名版 [**Claude Cage**](https://github.com/Lee-xeo/Claude-Cage)（`>= 0.2.1`），**不修改任何 Cage 主仓库源码**，官方应用内自动更新不会覆盖或丢失桌面功能。
 
 ## 核心能力
@@ -41,6 +43,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/package_release.py
 # 4. 无损卸载（移入 ~/.claude-cage/plugins-removed/）
 bash install.sh --uninstall
 ```
+
+> 持续集成与自动发版：仓库已配置 GitHub Actions（`.github/workflows/ci.yml` 与 `.github/workflows/release.yml`）；每次向 `main` 推送或提交 PR 自动在 Python 3.10/3.12/3.13 上运行全量单测、安装脚本验证与确定性双打包核验，推送形如 `vX.Y.Z` 的标签（须与 `plugin/plugin.json` 及 `CHANGELOG.md` 一致）会自动构建并发布 GitHub Release 资产。
 
 安装或升级完成后，在 Cage 左侧进入 **插件** → 点击右上角 **重新加载**，即可使用 **XFCE Linux 桌面**；若已有旧版实例在运行，建议重启实例以启用新版隔离与查看器。
 
