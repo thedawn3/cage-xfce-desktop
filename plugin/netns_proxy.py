@@ -479,8 +479,12 @@ async def run_egress_server(
         sock_file.unlink()
 
     slots = asyncio.Semaphore(DEFAULT_MAX_CONCURRENCY)
+    active_tasks: set[asyncio.Task] = set()
 
     async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            active_tasks.add(task)
         remote_writer = None
         upgraded = False
         try:
@@ -518,6 +522,8 @@ async def run_egress_server(
             sys.stderr.write(f"[netns-egress] tunnel error: {exc}\n")
             sys.stderr.flush()
         finally:
+            if task is not None:
+                active_tasks.discard(task)
             if remote_writer is not None:
                 remote_writer.close()
             writer.close()
@@ -543,8 +549,22 @@ async def run_egress_server(
             except NotImplementedError:
                 pass
 
-    async with server:
+    try:
         await ev.wait()
+    finally:
+        # Python 3.13 起 wait_closed() 会等待所有活跃连接结束，退出时必须先主动中断长连接避免卡死
+        server.close()
+        if hasattr(server, "abort_clients"):
+            server.abort_clients()
+        for t in list(active_tasks):
+            if not t.done():
+                t.cancel()
+        if active_tasks:
+            await asyncio.gather(*active_tasks, return_exceptions=True)
+        try:
+            await asyncio.wait_for(server.wait_closed(), timeout=2.0)
+        except asyncio.TimeoutError:
+            pass
 
     if sock_file.exists():
         try:
@@ -582,6 +602,7 @@ async def run_relay_server(
     table = FakeIPTable()
     slots = asyncio.Semaphore(DEFAULT_MAX_CONCURRENCY)
     dns_tcp_slots = asyncio.Semaphore(DNS_TCP_MAX_CONCURRENCY)
+    active_tasks: set[asyncio.Task] = set()
 
     class FakeDNSUDP(asyncio.DatagramProtocol):
         def connection_made(self, transport: asyncio.BaseTransport) -> None:
@@ -595,6 +616,9 @@ async def run_relay_server(
                 self.transport.sendto(reply, addr)
 
     async def handle_dns_tcp(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            active_tasks.add(task)
         try:
             async with dns_tcp_slots:
                 length = int.from_bytes(await asyncio.wait_for(reader.readexactly(2), 5.0), "big")
@@ -608,9 +632,14 @@ async def run_relay_server(
         except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError):
             pass
         finally:
+            if task is not None:
+                active_tasks.discard(task)
             writer.close()
 
     async def handle_transparent_tcp(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            active_tasks.add(task)
         remote_writer = None
         try:
             async with slots:
@@ -626,11 +655,16 @@ async def run_relay_server(
         except Exception:
             pass
         finally:
+            if task is not None:
+                active_tasks.discard(task)
             if remote_writer is not None:
                 remote_writer.close()
             writer.close()
 
     async def handle_explicit_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            active_tasks.add(task)
         remote_writer = None
         try:
             async with slots:
@@ -699,6 +733,8 @@ async def run_relay_server(
         except Exception:
             pass
         finally:
+            if task is not None:
+                active_tasks.discard(task)
             if remote_writer is not None:
                 remote_writer.close()
             writer.close()
@@ -731,7 +767,20 @@ async def run_relay_server(
         udp_transport.close()
         for srv in servers:
             srv.close()
-        await asyncio.gather(*(srv.wait_closed() for srv in servers), return_exceptions=True)
+            if hasattr(srv, "abort_clients"):
+                srv.abort_clients()
+        for t in list(active_tasks):
+            if not t.done():
+                t.cancel()
+        if active_tasks:
+            await asyncio.gather(*active_tasks, return_exceptions=True)
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(srv.wait_closed() for srv in servers), return_exceptions=True),
+                timeout=2.0,
+            )
+        except asyncio.TimeoutError:
+            pass
 
 def _decode_chunked_body(raw: bytes) -> bytes:
     out = bytearray()

@@ -638,6 +638,104 @@ class NetnsProxyUnitTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_egress_and_relay_fast_shutdown_with_active_connections(self):
+        """回归验证：Python 3.13 下存在活跃长连接时，stop_event 触发必须在 2 秒内完成退出。"""
+        async def scenario():
+            hold_ev = asyncio.Event()
+
+            async def hanging_target(r: asyncio.StreamReader, w: asyncio.StreamWriter):
+                try:
+                    await hold_ev.wait()
+                finally:
+                    w.close()
+
+            target_srv = await asyncio.start_server(hanging_target, "127.0.0.1", 0)
+            target_port = target_srv.sockets[0].getsockname()[1]
+
+            async def s5_proxy(r: asyncio.StreamReader, w: asyncio.StreamWriter):
+                tw = None
+                try:
+                    ver, nm = await r.readexactly(2)
+                    await r.readexactly(nm)
+                    w.write(b"\x05\x00")
+                    await w.drain()
+                    ver, cmd, _, atyp = await r.readexactly(4)
+                    if atyp == 3:
+                        dlen = (await r.readexactly(1))[0]
+                        await r.readexactly(dlen + 2)
+                    tr, tw = await asyncio.open_connection("127.0.0.1", target_port)
+                    w.write(b"\x05\x00\x00\x01\x7f\x00\x00\x01" + struct.pack("!H", target_port))
+                    await w.drain()
+                    await netns_proxy._pipe_bidirectional(r, w, tr, tw)
+                except (asyncio.IncompleteReadError, OSError):
+                    pass
+                finally:
+                    if tw is not None:
+                        tw.close()
+                    w.close()
+
+            s5_srv = await asyncio.start_server(s5_proxy, "127.0.0.1", 0)
+            s5_port = s5_srv.sockets[0].getsockname()[1]
+
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_p = Path(tmp)
+                egress_sock = str(tmp_p / "egress.sock")
+                egress_ready = str(tmp_p / "egress.ready")
+                relay_ready = str(tmp_p / "relay.ready")
+                stop_ev = asyncio.Event()
+
+                dns_port = pick_free_udp_and_tcp_port()
+                redir_port = pick_free_tcp_port()
+                proxy_port = pick_free_tcp_port()
+
+                egress_task = asyncio.create_task(
+                    netns_proxy.run_egress_server(
+                        egress_sock,
+                        f"socks5h://127.0.0.1:{s5_port}",
+                        ready_file=egress_ready,
+                        stop_event=stop_ev,
+                    )
+                )
+                for _ in range(50):
+                    if Path(egress_ready).is_file():
+                        break
+                    await asyncio.sleep(0.05)
+
+                relay_task = asyncio.create_task(
+                    netns_proxy.run_relay_server(
+                        egress_sock,
+                        dns_port=dns_port,
+                        redir_port=redir_port,
+                        proxy_port=proxy_port,
+                        ready_file=relay_ready,
+                        stop_event=stop_ev,
+                    )
+                )
+                for _ in range(50):
+                    if Path(relay_ready).is_file():
+                        break
+                    await asyncio.sleep(0.05)
+
+                # 建立一条保持打开不关闭的活跃隧道连接（relay -> egress -> s5 -> hanging_target）
+                cr, cw = await asyncio.open_connection("127.0.0.1", proxy_port)
+                try:
+                    cw.write(f"CONNECT hold.demo.test:{target_port} HTTP/1.1\r\nHost: hold.demo.test\r\n\r\n".encode())
+                    await cw.drain()
+                    hdr = await cr.readuntil(b"\r\n\r\n")
+                    self.assertIn(b"200 Connection Established", hdr)
+
+                    # 在客户端仍持有长连接的情况下触发停止，必须在 2 秒内完成退出
+                    stop_ev.set()
+                    await asyncio.wait_for(asyncio.gather(egress_task, relay_task), timeout=2.0)
+                finally:
+                    cw.close()
+                    hold_ev.set()
+                    s5_srv.close()
+                    target_srv.close()
+                    await asyncio.gather(s5_srv.wait_closed(), target_srv.wait_closed())
+
+        asyncio.run(scenario())
+
 class AppManagerUnitTests(unittest.TestCase):
     def test_validation_trailing_dash_and_cascade_protection(self):
         self.assertEqual(app_manager.validate_apt_packages(["mousepad", "vlc", "mousepad"]), ["mousepad", "vlc"])
