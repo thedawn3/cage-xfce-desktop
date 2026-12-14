@@ -1,4 +1,4 @@
-# `cage-xfce-desktop` — Claude Cage 零改源码 XFCE4 Linux 桌面插件（v0.3.1）
+# `cage-xfce-desktop` — Claude Cage 零改源码 XFCE4 Linux 桌面插件（v0.3.2）
 
 [![CI](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/thedawn3/cage-xfce-desktop/actions/workflows/ci.yml)
 
@@ -37,7 +37,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B tests/test_server.py
 # 2. 安装或升级至 ~/.claude-cage/plugins/xfce-desktop（自动先跑单测并校验零 symlink）
 bash install.sh
 
-# 3. 构建 Cage 插件市场确定性发布包（产出 dist/xfce-desktop-0.3.1.tar.gz、SHA256SUMS、market-entry.json）
+# 3. 构建 Cage 插件市场确定性发布包（产出 dist/xfce-desktop-0.3.2.tar.gz、SHA256SUMS、market-entry.json）
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/package_release.py
 
 # 4. 无损卸载（移入 ~/.claude-cage/plugins-removed/）

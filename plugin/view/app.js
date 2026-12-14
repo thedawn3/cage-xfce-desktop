@@ -1327,7 +1327,7 @@ elAppsSearch.addEventListener("input", () => {
 
 async function bootstrap() {
   try {
-    const init = await request("ui/init", {});
+    const init = await request("ui/initialize", { protocolVersion: 1 });
     applyTheme(init?.theme);
     if (init?.state && typeof init.state === "object") {
       savedState = { ...init.state };
@@ -1335,8 +1335,9 @@ async function bootstrap() {
         switchTab(savedState.activeTab);
       }
     }
-  } catch {
-    // 忽略旧版宿主初始化差异
+  } catch (err) {
+    setError(`初始化插件视图失败: ${err.message}`);
+    return;
   }
   await refreshAll(true);
   await resumeRunningJobIfAny();

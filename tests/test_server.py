@@ -112,7 +112,7 @@ class ManifestAndCSPTests(unittest.TestCase):
         self.assertEqual(set(data.keys()) - ALLOWED_TOP_KEYS, set(), "顶层存在未知字段")
         self.assertEqual(data["name"], "xfce-desktop")
         self.assertRegex(data["name"], VALID_ID_RE)
-        self.assertEqual(data["version"], "0.3.1")
+        self.assertEqual(data["version"], "0.3.2")
         self.assertEqual(srv_mod.PLUGIN_VERSION, data["version"])
         changelog = (ROOT_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"## v{data['version']}", changelog)
@@ -185,6 +185,9 @@ class ManifestAndCSPTests(unittest.TestCase):
         self.assertIsNone(re.search(r"""type\s*=\s*['"]submit['"]""", html, flags=re.IGNORECASE), "视图 HTML 严禁 type=submit")
 
         app_js = (PLUGIN_DIR / "view" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('"ui/initialize"', app_js, "app.js 必须调用官方宿主协议方法 ui/initialize")
+        self.assertIn("protocolVersion: 1", app_js, "app.js 必须传递 protocolVersion: 1")
+        self.assertNotIn('"ui/init"', app_js, "app.js 不得使用错误方法名 ui/init")
         for forbidden in ("fetch(", "new WebSocket(", "XMLHttpRequest", "EventSource", "eval(", 'createElement("form")', "createElement('form')", 'addEventListener("submit"', "addEventListener('submit'", 'type = "submit"', "type = 'submit'"):
             self.assertNotIn(forbidden, app_js, f"app.js 包含违禁调用或表单提交: {forbidden}")
 
@@ -872,7 +875,7 @@ class MCPServerProtocolTests(unittest.TestCase):
 
     def test_mcp_v03_tools_timezone_locale_and_secret_masking(self):
         init = self.rpc("initialize", {"protocolVersion": "2024-11-05"})
-        self.assertEqual(init["result"]["serverInfo"]["version"], "0.3.1")
+        self.assertEqual(init["result"]["serverInfo"]["version"], "0.3.2")
 
         tools = {t["name"] for t in self.rpc("tools/list")["result"]["tools"]}
         expected_tools = {
@@ -885,7 +888,7 @@ class MCPServerProtocolTests(unittest.TestCase):
         self.assertEqual(tools, expected_tools)
 
         ov = self.rpc("tools/call", {"name": "desktop_overview", "arguments": {}})["result"]["structuredContent"]
-        self.assertEqual(ov["version"], "0.3.1")
+        self.assertEqual(ov["version"], "0.3.2")
 
         bad_netns = self.rpc("tools/call", {
             "name": "instance_create",
@@ -956,15 +959,15 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(r1["entry"]["content_digest"], r2["entry"]["content_digest"])
 
             sums = Path(r1["sha256sums_path"]).read_text(encoding="utf-8")
-            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.3.1.tar.gz\n")
+            self.assertEqual(sums, f"{r1['entry']['sha256']}  xfce-desktop-0.3.2.tar.gz\n")
             entry = json.loads(Path(r1["market_entry_path"]).read_text(encoding="utf-8"))
             self.assertEqual(entry["name"], "xfce-desktop")
-            self.assertEqual(entry["version"], "0.3.1")
+            self.assertEqual(entry["version"], "0.3.2")
             self.assertEqual(entry["runtime"], "python3")
             self.assertEqual(entry["author"], {"name": "thedawn3"})
             self.assertIn("zh-CN", entry["i18n"])
             self.assertEqual(entry["source"]["license"], "MIT")
-            self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.1/xfce-desktop-0.3.1.tar.gz"))
+            self.assertTrue(entry["archive"].endswith("/releases/download/v0.3.2/xfce-desktop-0.3.2.tar.gz"))
 
     def test_github_workflows_present_and_clean(self):
         wf_dir = ROOT_DIR / ".github" / "workflows"

@@ -1,7 +1,7 @@
 {
   "name": "xfce-desktop",
   "displayName": "XFCE Desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Manage native XFCE4 Linux desktops, kernel-isolated netns proxy instances with exit IP checks, and GUI apps (apt/.deb/.AppImage) via noVNC in the built-in browser.",
   "icon": "icon.svg",
   "engines": {

@@ -23,7 +23,7 @@
      ```json
      {
        "project": "thedawn3/cage-xfce-desktop",
-       "version": "0.3.1",
+       "version": "0.3.2",
        "license": "MIT",
        "url": "https://github.com/thedawn3/cage-xfce-desktop"
      }
@@ -37,7 +37,7 @@
    python3 scripts/build.py
    python3 scripts/build.py --check
    ```
-5. 核对 `git status`（确认 `plugins/xfce-desktop/`、`authors.json`、`index.json`、`dist/xfce-desktop-0.3.1.tar.gz` 均由脚本生成且无多余缓存或截图文件），推送分支并创建 PR。
+5. 核对 `git status`（确认 `plugins/xfce-desktop/`、`authors.json`、`index.json`、`dist/xfce-desktop-0.3.2.tar.gz` 均由脚本生成且无多余缓存或截图文件），推送分支并创建 PR。
 
 ---
 
@@ -54,7 +54,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| 插件名称与版本 | `xfce-desktop` / `0.3.1` |
+| 插件名称与版本 | `xfce-desktop` / `0.3.2` |
 | 运行位置 (`kind`) | `guest`（环境内） |
 | 适用平台 | 全平台宿主（macOS / Windows / Linux）通过 Linux 环境运行 |
 | 能力形态 | MCP 工具 (`contributes.mcpServers`，18 个工具) + 扩展页面 (`contributes.views`) |
@@ -81,7 +81,7 @@
 
 <!--
 请在此处拖入 2~3 张已脱敏的真实运行截图（切勿提交到仓库目录中）：
-1. Cage「插件」页面中 `XFCE Linux 桌面 0.3.1` 加载成功（运行中）的状态截图；
+1. Cage「插件」页面中 `XFCE Linux 桌面 0.3.2` 加载成功（运行中）的状态截图；
 2. 侧栏「XFCE Linux 桌面」扩展页面截图（展示默认桌面、隔离实例、出口 IP 核验结果）；
 3. 内置浏览器打开 noVNC XFCE4 桌面的实际画面。
 -->
@@ -93,7 +93,7 @@
   - [x] `python3 scripts/build.py --check` 通过
   - [x] 插件自带全量单元测试 `PYTHONDONTWRITEBYTECODE=1 python3 -B tests/test_server.py`（14/14 全部通过，含清单、15 国语言、保留词、无 `<form>` CSP、代理闭环、Python 3.13 活跃连接快速退出、级联卸载防绕过、确定性双打包校验）
 - **端到端验证**：
-  - 在官方签名版 Cage `v0.2.5` 中安装并重载 `xfce-desktop v0.3.1`，确认 18 个 MCP 工具加载成功且无保留词报错；
+  - 在官方签名版 Cage `v0.2.5` 中安装并重载 `xfce-desktop v0.3.2`，确认 18 个 MCP 工具加载成功且无保留词报错；
   - 在侧栏页面实测默认桌面出口 IP 核验、创建与启动带真实代理的 `netns_proxy` 隔离实例、验证命名空间内零环境变量裸 `curl` 透明走独立代理出口、完成 4 项 Fail-Closed 防泄露验证（主回环不可达、显式代理 SSRF 拦截、IPv6 阻断、直发公网 UDP 阻断）以及 640 ms 快速清理回收。
 - **尚未实测的范围**：Windows (x64/arm64) 与 Linux 桌面宿主机上的 Cage GUI 客户端尚未实机验证（服务端逻辑位于 Linux 环境内，跨宿主架构兼容）。
 
